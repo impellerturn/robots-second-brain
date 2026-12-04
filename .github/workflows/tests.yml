@@ -1,4 +1,5 @@
 name: Tests
+# Verifies the unit suite on pull requests, including the CPU matcher path.
 
 on:
   pull_request:

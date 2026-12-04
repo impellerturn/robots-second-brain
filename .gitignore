@@ -1,0 +1,34 @@
+.venv/
+.venv-ha/
+frontend/node_modules/
+frontend/test-results/
+frontend/playwright-report/
+frontend/blob-report/
+frontend/.cache/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+*.egg-info/
+dist/
+build/
+.DS_Store
+*.log
+.idea/
+.vscode/
+.env
+.env.*
+!.env.example
+
+# Personal / author-only (never ship publicly)
+testdata/private/
+testdata/live_snapshot*/
+ops/private/
+*.ha-dump.json
+**/entry_data_masked.json
+# Bench dumps can embed the operator's match-service URL.
+**/last_bench*.json
+# Generated card payload for public screenshots (rebuilt by the script).
+frontend/harness/showcase-payload.json

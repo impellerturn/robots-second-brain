@@ -1,0 +1,417 @@
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="utf-8" />
+    <title>RobotsSecondBrain Card Harness</title>
+    <style>
+      body { margin: 0; background: #111; color: #eee; font-family: sans-serif; }
+      #mount { max-width: 960px; margin: 16px auto; }
+    </style>
+  </head>
+  <body>
+    <div id="mount"></div>
+    <script src="/card/robots-second-brain-card.js"></script>
+    <script type="module">
+      function makeHass(handlers = {}) {
+        return {
+          connection: {
+            sendMessagePromise: async (msg) => {
+              const fn = handlers[msg.type];
+              if (!fn) throw new Error(`unhandled ws type ${msg.type}`);
+              return fn(msg);
+            },
+          },
+        };
+      }
+
+      const liveMapView = {
+        pixel_size: 5,
+        bbox_px: [360, 420, 420, 480],
+        floor: [360, 420, 60, 360, 430, 60, 360, 440, 60, 360, 450, 60, 360, 460, 60, 360, 470, 60],
+        wall: [360, 420, 60, 360, 480, 60, 360, 420, 1, 419, 420, 61],
+        charger_cm: [1900, 2300],
+      };
+
+      const emptyPayload = {
+        entry_id: "test-entry",
+        title: "Test Matcher",
+        has_golden: false,
+        has_previous_golden: false,
+        rooms: [],
+        golden: null,
+        live: null,
+        live_on_golden: null,
+        golden_update: null,
+        golden_update_error: null,
+        state: null,
+        transform: null,
+        robot_on_golden: null,
+        robot_on_live: null,
+        live_has_map: false,
+      };
+
+      const liveOnlyPayload = {
+        ...emptyPayload,
+        live: structuredClone(liveMapView),
+        live_has_map: true,
+        // First-save candidate (F32-G07)
+        golden_update: structuredClone(liveMapView),
+        robot_on_live: { x_cm: 1900, y_cm: 2200, angle_deg: 90 },
+      };
+
+      const goldenMapView = {
+        pixel_size: 5,
+        bbox_px: [360, 420, 420, 480],
+        floor: [360, 420, 60, 360, 430, 60, 360, 440, 60, 360, 450, 60, 360, 460, 60, 360, 470, 60],
+        wall: [360, 420, 60, 360, 480, 60],
+        charger_cm: [1900, 2300],
+      };
+
+      const goldenPayload = {
+        entry_id: "test-entry",
+        title: "Test Matcher",
+        has_golden: true,
+        has_previous_golden: false,
+        rooms: [
+          {
+            name: "buero",
+            label: "Büro",
+            polygon_cm: [
+              [1800, 2100],
+              [2100, 2100],
+              [2100, 2400],
+              [1800, 2400],
+            ],
+            iterations: 1,
+            slack_cm: 50,
+            snap_cm: 25,
+          },
+        ],
+        golden: structuredClone(goldenMapView),
+        live: structuredClone(liveMapView),
+        live_on_golden: null,
+        // No transform → no fusion preview (Update disabled until match)
+        golden_update: null,
+        golden_update_error: null,
+        live_has_map: true,
+        state: { confidence: 0.92, dx_cm: 0, dy_cm: 0, theta_deg: 0 },
+        transform: null,
+        robot_on_golden: { x_cm: 1900, y_cm: 2200, projected: true, angle_deg: 90 },
+        robot_on_live: { x_cm: 1900, y_cm: 2200, angle_deg: 90 },
+      };
+
+      const overlayWalls = {
+        pixel_size: 5,
+        bbox_px: [360, 420, 420, 480],
+        wall: [362, 422, 56, 362, 478, 56],
+        floor: [],
+      };
+
+      const fusionPreview = {
+        ...structuredClone(goldenMapView),
+        // Slightly extended wall run to look distinct from pure golden
+        wall: [360, 420, 60, 360, 480, 60, 360, 450, 1],
+      };
+
+      const goldenWithOverlay = {
+        ...structuredClone(goldenPayload),
+        transform: { dx_cm: 0, dy_cm: 0, theta_rad: 0, theta_deg: 0, confidence: 0.95 },
+        live_on_golden: structuredClone(overlayWalls),
+        golden_update: structuredClone(fusionPreview),
+        golden_update_error: null,
+        has_previous_golden: true,
+        state: { confidence: 0.95, dx_cm: 0, dy_cm: 0, theta_deg: 0 },
+        mission_track_golden_cm: [
+          [1850, 2200],
+          [1900, 2200],
+          [1950, 2250],
+          [2000, 2300],
+        ],
+        missions: {
+          missions: [],
+          history: [
+            {
+              run_id: "hist1",
+              mission_name: "Morgenputz",
+              status: "completed",
+              started_at: "2026-11-14T08:00:00+01:00",
+              ended_at: "2026-11-14T08:42:00+01:00",
+              scheduled_room_ids: ["buero"],
+              swept_paths: [
+                {
+                  asset_entry_id: "test-entry",
+                  path_golden_cm: [
+                    [1850, 2200],
+                    [1920, 2280],
+                    [2000, 2350],
+                  ],
+                  fusion_view: structuredClone(fusionPreview),
+                },
+              ],
+            },
+          ],
+        },
+      };
+
+      function cardEl() {
+        return document.querySelector("robots-second-brain-card");
+      }
+
+      window.__harness = {
+        makeHass,
+        emptyPayload,
+        liveOnlyPayload,
+        liveMapView,
+        goldenPayload,
+        goldenWithOverlay,
+        cardEl,
+        canvasRect() {
+          const card = cardEl();
+          const canvas = card.shadowRoot.getElementById("c");
+          return canvas.getBoundingClientRect();
+        },
+        draft() {
+          return structuredClone(cardEl()._draft || []);
+        },
+        viewMode() {
+          return cardEl()._viewMode;
+        },
+        payload() {
+          return cardEl()._payload;
+        },
+        /** Click canvas at CSS fractions (0..1) of the displayed box. */
+        pointerAtCssFraction(fx, fy, type = "pointerdown") {
+          const card = cardEl();
+          const canvas = card.shadowRoot.getElementById("c");
+          const rect = canvas.getBoundingClientRect();
+          const clientX = rect.left + fx * rect.width;
+          const clientY = rect.top + fy * rect.height;
+          const ev = new PointerEvent(type, {
+            bubbles: true,
+            cancelable: true,
+            clientX,
+            clientY,
+            pointerId: 1,
+            pointerType: "mouse",
+          });
+          canvas.dispatchEvent(ev);
+          return { clientX, clientY, rect };
+        },
+        /** Click at known golden cm using current paint view. */
+        pointerAtCm(xcm, ycm, type = "pointerdown") {
+          const card = cardEl();
+          const view = card._paintView || card._view();
+          if (!view) throw new Error("no paint view");
+          const [cx, cy] = window.__vmmCardMath.cmToCanvas(xcm, ycm, view);
+          const canvas = card.shadowRoot.getElementById("c");
+          const rect = canvas.getBoundingClientRect();
+          const clientX = rect.left + (cx / view.cssW) * rect.width;
+          const clientY = rect.top + (cy / view.height) * rect.height;
+          canvas.dispatchEvent(
+            new PointerEvent(type, {
+              bubbles: true,
+              cancelable: true,
+              clientX,
+              clientY,
+              pointerId: 1,
+              pointerType: "mouse",
+            })
+          );
+          return { clientX, clientY, cx, cy, view };
+        },
+        clickToolbar(labelRe) {
+          const card = cardEl();
+          const re = labelRe instanceof RegExp ? labelRe : new RegExp(labelRe, "i");
+          const btn = [...card.shadowRoot.querySelectorAll("button")].find((b) =>
+            re.test(b.textContent)
+          );
+          if (!btn) throw new Error(`button not found: ${re}`);
+          btn.click();
+          return btn;
+        },
+        mount(options = {}) {
+          const mount = document.getElementById("mount");
+          mount.innerHTML = "";
+          const card = document.createElement("robots-second-brain-card");
+          card.setConfig({ refresh_seconds: 60, ...(options.config || {}) });
+
+          let base;
+          if (options.noGolden && options.withLive) base = structuredClone(liveOnlyPayload);
+          else if (options.noGolden) base = structuredClone(emptyPayload);
+          else if (options.withOverlay) base = structuredClone(goldenWithOverlay);
+          else if (options.goldenWithoutTransform) {
+            base = structuredClone(goldenPayload);
+            base.live_on_golden = null;
+            base.transform = null;
+          } else base = structuredClone(options.payload || goldenPayload);
+
+          const handlers = {
+            "robots_second_brain/get_editor": async (msg) => {
+              if (options.failGetEditor) throw new Error("editor unavailable");
+              const payload = structuredClone(options.payload || base);
+              if (options.noGolden && !options.withLive && !options.payload) {
+                return structuredClone(emptyPayload);
+              }
+              if (msg.fetch_live === false) {
+                payload.live = null;
+                payload.robot_on_live = null;
+                payload.robot_on_golden = null;
+                payload.live_on_golden = null;
+                payload.live_has_map = false;
+              }
+              return payload;
+            },
+            "robots_second_brain/save_golden": async () => {
+              if (options.failSave) throw new Error("save failed: no map");
+              window.__e2eSaved = true;
+              return {
+                ...structuredClone(goldenPayload),
+                has_golden: true,
+                has_previous_golden: !!base.has_golden,
+                live: structuredClone(liveMapView),
+                live_has_map: true,
+                golden_update: structuredClone(fusionPreview),
+              };
+            },
+            "robots_second_brain/revert_golden": async () => {
+              window.__e2eReverted = true;
+              return structuredClone(goldenWithOverlay);
+            },
+            "robots_second_brain/match": async () => {
+              window.__e2eMatched = true;
+              return structuredClone(goldenWithOverlay);
+            },
+            "robots_second_brain/cancel_navigation": async () => {
+              const next = structuredClone(base);
+              next.state = {
+                ...(next.state || {}),
+                workflow_state: "idle",
+                action_paused: false,
+                navigation: { status: "idle" },
+              };
+              return next;
+            },
+            "robots_second_brain/pause_action": async () => {
+              const next = structuredClone(base);
+              next.state = { ...(next.state || {}), action_paused: true };
+              window.__e2ePaused = true;
+              return next;
+            },
+            "robots_second_brain/resume_action": async () => {
+              const next = structuredClone(base);
+              next.state = { ...(next.state || {}), action_paused: false };
+              window.__e2eResumed = true;
+              return next;
+            },
+            "robots_second_brain/navigate_to_room": async () => structuredClone(base),
+            "robots_second_brain/navigate_to_point": async (msg) => {
+              window.__e2eGoto = msg;
+              window.__e2eGotoCalls = (window.__e2eGotoCalls || 0) + 1;
+              const next = structuredClone(base);
+              const x = msg.x_cm;
+              const y = msg.y_cm;
+              const frame = msg.frame || "golden";
+              const path =
+                frame === "live"
+                  ? [
+                      [x - 40, y],
+                      [x, y],
+                    ]
+                  : [
+                      [x - 40, y],
+                      [x, y],
+                    ];
+              next.state = {
+                ...(next.state || {}),
+                workflow_state: "navigating",
+                navigation: {
+                  status: "navigating",
+                  waypoint_index: 1,
+                  waypoint_total: path.length,
+                  path_cm: path,
+                  target_cm: [x, y],
+                },
+                last_nav_path_cm: path,
+                last_nav_path_golden_cm: path,
+                last_nav_goal_cm: [x, y],
+                last_nav_goal_golden_cm: [x, y],
+                last_nav_strategy: "direct_live",
+              };
+              return next;
+            },
+            "robots_second_brain/clean_rooms": async () => structuredClone(base),
+            "robots_second_brain/preview_room_zones": async (msg) => {
+              const room = (base.rooms || []).find((r) => r.name === msg.room);
+              if (!room) throw new Error(`unknown room ${msg.room}`);
+              const poly = room.polygon_cm || [];
+              const xs = poly.map((p) => p[0]);
+              const ys = poly.map((p) => p[1]);
+              const rect =
+                xs.length && ys.length
+                  ? [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]
+                  : [0, 0, 100, 100];
+              return {
+                room: msg.room,
+                frame: "live",
+                zones_live_cm: [rect],
+                zones_golden_cm: [rect],
+                uncovered_cells: 0,
+              };
+            },
+            "robots_second_brain/upsert_room": async (msg) => {
+              window.__e2eUpsert = msg.room;
+              const next = structuredClone(base);
+              next.has_golden = true;
+              const rooms = [...(next.rooms || [])];
+              const idx = rooms.findIndex((r) => r.name === msg.room.name);
+              const stored = {
+                name: msg.room.name,
+                label: msg.room.label || msg.room.name,
+                polygon_cm: msg.room.polygon || msg.room.polygon_cm,
+                iterations: msg.room.iterations || 1,
+                slack_cm: msg.room.slack_cm ?? 50,
+                snap_cm: msg.room.snap_cm ?? 25,
+                forbidden: !!msg.room.forbidden,
+              };
+              if (idx >= 0) rooms[idx] = stored;
+              else rooms.push(stored);
+              next.rooms = rooms;
+              return next;
+            },
+            "robots_second_brain/rename_room": async (msg) => {
+              window.__e2eRename = msg;
+              const next = structuredClone(base);
+              const rooms = [...(next.rooms || [])];
+              const idx = rooms.findIndex((r) => r.name === msg.old_name);
+              if (idx < 0) throw new Error(`Unknown room: ${msg.old_name}`);
+              const newName = (msg.new_name || msg.old_name).trim();
+              const newLabel = (msg.new_label || rooms[idx].label || newName).trim();
+              if (!newName) throw new Error("new_name must not be empty");
+              if (!newLabel) throw new Error("new_label must not be empty");
+              if (
+                newName !== msg.old_name &&
+                rooms.some((r) => r.name === newName)
+              ) {
+                throw new Error(`Room id already exists: ${newName}`);
+              }
+              rooms[idx] = { ...rooms[idx], name: newName, label: newLabel };
+              next.rooms = rooms;
+              next.renamed_to = newName;
+              return next;
+            },
+            "robots_second_brain/remove_room": async () => structuredClone(base),
+            ...(options.handlers || {}),
+          };
+          if (options.withHass !== false) {
+            card.hass = makeHass(handlers);
+          }
+          mount.appendChild(card);
+          return card;
+        },
+      };
+
+      // Default mount for manual inspection.
+      window.__harness.mount();
+    </script>
+  </body>
+</html>

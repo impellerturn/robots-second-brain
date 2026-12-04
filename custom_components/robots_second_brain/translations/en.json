@@ -1,0 +1,52 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "RobotsSecondBrain",
+        "description": "Bind a Valetudo vacuum and its HTTP API. Matching and zone transforms run inside Home Assistant.",
+        "data": {
+          "name": "Name",
+          "vacuum_entity": "Vacuum entity",
+          "valetudo_host": "Valetudo host (IP or hostname)",
+          "valetudo_username": "Valetudo username",
+          "valetudo_password": "Valetudo password"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Could not reach Valetudo or authenticate",
+      "invalid_map": "Valetudo answered, but the map payload was unexpected"
+    },
+    "abort": {
+      "already_configured": "This vacuum is already configured"
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Match options",
+        "data": {
+          "min_confidence_post": "Minimum confidence after mapping (workflow 1)",
+          "min_confidence_early": "Minimum confidence for early abort (workflow 2)",
+          "enable_early_match": "Enable mid-clean early match (workflow 2)",
+          "gpu_match_url": "GPU match service URL (empty = local CPU only)",
+          "gpu_match_mode": "GPU match mode (particle = wall-align filter, grid = fine sweep)"
+        }
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "match_confidence": { "name": "Match confidence" },
+      "transform_dx": { "name": "Transform dx" },
+      "transform_dy": { "name": "Transform dy" },
+      "transform_theta": { "name": "Transform angle" },
+      "session_phase": { "name": "Session phase" },
+      "room_count": { "name": "Room count" },
+      "has_golden_map": { "name": "Golden map stored" },
+      "has_previous_golden": { "name": "Previous golden map available" },
+      "golden_updated_at": { "name": "Golden map updated" },
+      "voice_status": { "name": "Voice status" }
+    }
+  }
+}

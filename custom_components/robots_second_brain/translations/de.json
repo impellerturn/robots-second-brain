@@ -1,0 +1,52 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "RobotsSecondBrain",
+        "description": "Valetudo-Sauger und HTTP-API verbinden. Matching und Zonen-Umrechnung laufen in Home Assistant.",
+        "data": {
+          "name": "Name",
+          "vacuum_entity": "Vacuum-Entity",
+          "valetudo_host": "Valetudo-Host (IP oder Hostname)",
+          "valetudo_username": "Valetudo-Benutzername",
+          "valetudo_password": "Valetudo-Passwort"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Valetudo nicht erreichbar oder Login fehlgeschlagen",
+      "invalid_map": "Antwort von Valetudo, aber die Karte sieht unerwartet aus"
+    },
+    "abort": {
+      "already_configured": "Dieser Sauger ist bereits eingerichtet"
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Match-Optionen",
+        "data": {
+          "min_confidence_post": "Mindest-Übereinstimmung nach Kartierfahrt (Workflow 1)",
+          "min_confidence_early": "Mindest-Übereinstimmung für frühen Abbruch (Workflow 2)",
+          "enable_early_match": "Frühen Match während Full Clean erlauben (Workflow 2)",
+          "gpu_match_url": "GPU-Match-Dienst URL (leer = nur lokaler CPU-Matcher)",
+          "gpu_match_mode": "GPU-Match-Modus (particle = Wandfilter, grid = Feinsuche)"
+        }
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "match_confidence": { "name": "Match-Übereinstimmung" },
+      "transform_dx": { "name": "Verschiebung X" },
+      "transform_dy": { "name": "Verschiebung Y" },
+      "transform_theta": { "name": "Drehwinkel" },
+      "session_phase": { "name": "Session-Phase" },
+      "room_count": { "name": "Anzahl Räume" },
+      "has_golden_map": { "name": "Golden Map gespeichert" },
+      "has_previous_golden": { "name": "Vorherige Golden Map verfügbar" },
+      "golden_updated_at": { "name": "Golden Map aktualisiert" },
+      "voice_status": { "name": "Sprach-Status" }
+    }
+  }
+}

@@ -1,0 +1,7 @@
+# Home Assistant integration tests — install only into the repo-local .venv-ha
+# (see scripts/bootstrap_ha_test_venv.sh). Do not install system-wide.
+#
+# Pin matches the latest pytest-homeassistant release; that package pulls a
+# compatible homeassistant build. Bump both together when upgrading.
+pytest>=8.0
+pytest-homeassistant==2026.11.1

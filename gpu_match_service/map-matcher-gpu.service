@@ -1,0 +1,19 @@
+[Unit]
+Description=Valetudo map-matcher GPU API (prod, likelihood σ=1.0, N≈800, :8090)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/map-matcher-gpu
+Environment=PATH=/usr/local/cuda/bin:/usr/bin:/bin
+Environment=LD_LIBRARY_PATH=/usr/local/cuda/lib64:/usr/lib/nvidia-384
+Environment=MAPMATCH_PORT=8090
+Environment=MAPMATCH_SCORE_MODE=likelihood
+Environment=MAPMATCH_LF_SIGMA_PX=1.0
+ExecStart=/usr/bin/python3 /opt/map-matcher-gpu/server.py
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

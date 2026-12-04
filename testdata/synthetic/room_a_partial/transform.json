@@ -1,0 +1,23 @@
+{
+  "dx_cm": 800.0,
+  "dy_cm": 4800.0,
+  "theta_deg": -91.0,
+  "theta_rad": -1.5882496193148399,
+  "confidence": 0.75,
+  "label": "ground_truth_correct",
+  "source": "synthetic_generator",
+  "notes": "Synthetic fixture: shared house warp + mild live residual (calibrated to real private GT residuals); not a real dwelling.",
+  "synthetic": true,
+  "layout": "room_a_partial",
+  "warp_house": {
+    "bow": 0.035,
+    "shear": 0.04,
+    "twist_deg": -2.5
+  },
+  "warp_live_residual": {
+    "bow": 0.0,
+    "shear": 0.0,
+    "twist_deg": 0.0,
+    "jitter_px": 1.0
+  }
+}

@@ -1,0 +1,355 @@
+save_golden_map:
+  name: Save / update golden map
+  description: >-
+    Fetch the current Valetudo map as golden reference. On update: match old→new
+    golden coordinates, transform rooms/assets into the new frame, then commit.
+    Atomic — on abort the previous golden data stays in effect. A successful update
+    keeps the displaced golden (with rooms) in a one-slot backup for revert.
+  fields:
+    config_entry_id:
+      name: Config entry
+      description: Optional when only one instance exists.
+      example: "01ABCDEF"
+      selector:
+        text:
+    keep_rooms:
+      name: Keep / migrate rooms
+      description: >-
+        Transform existing rooms into the new golden frame (default true).
+        If false, commit the new map with an empty room list.
+      default: true
+      selector:
+        boolean:
+
+revert_golden_map:
+  name: Revert golden map
+  description: >-
+    Restore the golden map from before the last successful update (and its rooms).
+    The current golden becomes the new backup so the revert itself can be undone.
+    Clears the live transform until the next match.
+  fields:
+    config_entry_id:
+      name: Config entry
+      description: Optional when only one instance exists.
+      selector:
+        text:
+
+match:
+  name: Match live map
+  description: Match the current Valetudo map against the golden map and store the transform.
+  fields:
+    config_entry_id:
+      name: Config entry
+      description: Optional when only one instance exists.
+      selector:
+        text:
+
+set_rooms:
+  name: Set rooms
+  description: >-
+    Replace all room definitions. Rooms are free shapes (polygons) on the golden map.
+    At clean time they are converted into Valetudo rectangles.
+  fields:
+    config_entry_id:
+      name: Config entry
+      selector:
+        text:
+    rooms:
+      name: Rooms
+      required: true
+      description: >-
+        List of rooms. Prefer polygon: [[x,y],...]. Converted to one loose robot
+        rectangle (AABB + slack_cm ≤ 50). Exact outline matching is not required.
+      example: >
+        [{"name":"buero","label":"Büro","polygon":[[1800,2100],[2100,2100],[2100,2400],[1850,2450]],"slack_cm":50,"iterations":1}]
+      selector:
+        object:
+
+upsert_room:
+  name: Add or update room
+  description: Insert or replace a single room shape on the golden map.
+  fields:
+    config_entry_id:
+      name: Config entry
+      selector:
+        text:
+    name:
+      name: Room id
+      required: true
+      example: buero
+      selector:
+        text:
+    label:
+      name: Label
+      example: Büro
+      selector:
+        text:
+    polygon:
+      name: Polygon (golden cm)
+      description: List of [x,y] points (at least 3).
+      example: "[[1800,2100],[2100,2100],[2100,2400],[1850,2450]]"
+      selector:
+        object:
+    rectangle:
+      name: Rectangle shorthand
+      description: "[x1, y1, x2, y2] in golden cm"
+      selector:
+        object:
+    slack_cm:
+      name: Slack (cm)
+      description: How far the robot rectangle may overshoot the golden shape (max 50).
+      default: 50
+      selector:
+        number:
+          min: 0
+          max: 50
+          step: 5
+    snap_cm:
+      name: Snap (cm)
+      description: Snap rectangle edges outward to this step.
+      default: 25
+      selector:
+        number:
+          min: 0
+          max: 50
+          step: 5
+    iterations:
+      name: Cleaning iterations
+      default: 1
+      selector:
+        number:
+          min: 1
+          max: 3
+
+rename_room:
+  name: Rename room
+  description: >-
+    Change a room's display label and/or room id. Geometry stays the same.
+    new_name must be unique among existing rooms.
+  fields:
+    config_entry_id:
+      name: Config entry
+      selector:
+        text:
+    old_name:
+      name: Current room id
+      required: true
+      example: buero
+      selector:
+        text:
+    new_name:
+      name: New room id
+      example: wohnzimmer
+      selector:
+        text:
+    new_label:
+      name: New label
+      example: Wohnzimmer
+      selector:
+        text:
+
+remove_room:
+  name: Remove room
+  description: Delete a room definition by name.
+  fields:
+    config_entry_id:
+      name: Config entry
+      selector:
+        text:
+    name:
+      name: Room id
+      required: true
+      selector:
+        text:
+
+navigate_to_room:
+  name: Navigate to room
+  description: >-
+    Plan a path on the live floor map and lead the robot with sequential GoTo
+    waypoints into the room. Requires an active session map + successful match
+    (after restart the V1 has no map until it has explored).
+  fields:
+    config_entry_id:
+      name: Config entry
+      selector:
+        text:
+    room:
+      name: Room
+      required: true
+      selector:
+        text:
+
+navigate_to_point:
+  name: Navigate to point
+  description: >-
+    Drive to a clicked map point. Uses live-floor A* when possible; otherwise
+    plans golden-floor sections and GoTos the reachable live prefix. A new call
+    retargets (cancels the previous chain). frame=golden|live selects the
+    coordinate frame of x_cm/y_cm.
+  fields:
+    config_entry_id:
+      name: Config entry
+      selector:
+        text:
+    x_cm:
+      name: X (cm)
+      required: true
+      selector:
+        number:
+          step: 1
+          mode: box
+    y_cm:
+      name: Y (cm)
+      required: true
+      selector:
+        number:
+          step: 1
+          mode: box
+    frame:
+      name: Coordinate frame
+      description: golden (default) or live
+      example: golden
+      selector:
+        select:
+          options:
+            - golden
+            - live
+
+cancel_navigation:
+  name: Cancel navigation
+  description: >-
+    Bricht Navigation/Scan sofort ab und hält den Sauger an. Auf dem V1 folgt
+    bei Bedarf Pause, damit er nicht weiter zum letzten GoTo-Ziel fährt.
+  fields:
+    config_entry_id:
+      name: Config entry
+      selector:
+        text:
+
+return_to_dock:
+  name: Zurück zur Ladestation
+  description: >-
+    Führt den Sauger zu bis zu vier Freifläche-Punkten 40 cm um die Dock-Pose
+    (Live-Charger, sonst Golden per Match). Sobald Valetudo das Dock auf der
+    Livekarte sieht und der Abstand ≤2 m ist, folgt natives „home“. Bleibt das
+    Dock nach der Suchfahrt unsichtbar, endet der Lauf mit Fail — ohne weiteres
+    Ziellosfahren. Abbrechen unterbricht auch eine laufende Heimfahrt (V1 ggf. Pause).
+  fields:
+    config_entry_id:
+      name: Config-Eintrag
+      description: Optional bei mehreren Robotern.
+      selector:
+        text:
+
+pause_action:
+  name: Pause
+  description: Pausiert laufende Navigation, Scan oder Reinigung (Voice / Assist).
+  fields:
+    config_entry_id:
+      name: Config-Eintrag
+      selector:
+        text:
+
+resume_action:
+  name: Fortsetzen
+  description: Setzt eine pausierte Navigation, Scan oder Reinigung fort.
+  fields:
+    config_entry_id:
+      name: Config-Eintrag
+      selector:
+        text:
+
+clean_rooms:
+  name: Clean rooms
+  description: >-
+    By default navigates section-wise with GoTo into each room, then starts
+    zone cleaning for that room. Set navigate=false to only send zone rectangles.
+    Room ids or display labels (case-insensitive) are accepted; spoken floor
+    aliases belong in Home Assistant Assist scripts, not here.
+  fields:
+    config_entry_id:
+      name: Config entry
+      selector:
+        text:
+    rooms:
+      name: Rooms
+      description: >-
+        Raum-IDs oder Anzeigenamen (Groß/Klein egal). Leer = alle Räume.
+        Etagen-Aliase („oben“) bitte in Assist/Skripten auflösen.
+      example: '["buero", "Flur"]'
+      selector:
+        text:
+          multiple: true
+    navigate:
+      name: Navigate first
+      description: Lead with GoTo waypoints before zone cleaning (default true).
+      default: true
+      selector:
+        boolean:
+
+clean_zones:
+  name: Clean zones (alias)
+  description: Alias for clean_rooms.
+  fields:
+    config_entry_id:
+      name: Config entry
+      selector:
+        text:
+    zones:
+      name: Zones / rooms
+      selector:
+        text:
+          multiple: true
+
+set_zones:
+  name: Set zones (alias)
+  description: Alias for set_rooms (legacy name).
+  fields:
+    config_entry_id:
+      name: Config entry
+      selector:
+        text:
+    zones:
+      name: Zones
+      required: true
+      selector:
+        object:
+
+start_post_map_workflow:
+  name: Start post-map workflow
+  description: >-
+    Workflow 1 — start a full vacuum clean for mapping. After the robot docks,
+    call match and then clean_rooms from an automation.
+  fields:
+    config_entry_id:
+      name: Config entry
+      selector:
+        text:
+
+scan_until_matchable:
+  name: Scan until matchable
+  description: >-
+    If the live session map is missing or does not match the golden map well
+    enough, send GoTo commands into freepace so the map can grow. Rematches
+    after hops. Stops on success or after at most 10 minutes.
+  fields:
+    config_entry_id:
+      name: Config entry
+      selector:
+        text:
+    max_seconds:
+      name: Max scan seconds
+      description: Time budget (default 600, hard max 600).
+      selector:
+        number:
+          min: 1
+          max: 600
+          unit_of_measurement: s
+    min_confidence:
+      name: Minimum confidence
+      description: Required live↔golden match score (default = options post threshold).
+      selector:
+        number:
+          min: 0
+          max: 1
+          step: 0.01

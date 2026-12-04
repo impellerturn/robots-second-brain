@@ -57,3 +57,4 @@ refresh_seconds: 5
 - Services, sensors, and driving to a room: [Home Assistant integration](docs/home-assistant.md).
 - Addon, GPU matcher, and tests: [Deployment](docs/deployment.md).
 - What not to publish: [Security](SECURITY.md).
+- How to send a change: [Contributing](CONTRIBUTING.md).

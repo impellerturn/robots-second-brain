@@ -33,12 +33,7 @@ The live map is the map Valetudo exposes over HTTP now. It grows while the robot
 A transform turns a point on the golden map into a point on the live map. Take the golden point, rotate it, then shift it.
 
 $$
-\begin{pmatrix} x' \\ y' \end{pmatrix}
-=
-R(\theta)
-\begin{pmatrix} x \\ y \end{pmatrix}
-+
-\begin{pmatrix} d_x \\ d_y \end{pmatrix}
+\begin{pmatrix} x' \\\\ y' \end{pmatrix} = R(\theta) \begin{pmatrix} x \\\\ y \end{pmatrix} + \begin{pmatrix} d_x \\\\ d_y \end{pmatrix}
 $$
 
 $(x, y)$ is a point on the golden map, in centimetres. $(x', y')$ is the same point on the live map. $R(\theta)$ is the rotation. $\theta$ is the angle. $d_x$ and $d_y$ are the shift.

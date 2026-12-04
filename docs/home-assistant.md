@@ -87,7 +87,7 @@ One post-map automation is four steps.
 
 ## Drive to a room
 
-After a restart the V1 has no map. It cannot drive straight to a room name. Zone cleaning starts only when the robot can already reach the zone.
+After a restart the V1 has no map. It cannot drive straight to a room name. GoTo is the Valetudo command that drives the robot to one point. A zone clean is the Valetudo command that cleans rectangles. Zone cleaning starts only when the robot can already reach the zone.
 
 `navigate_to_room`, and `clean_rooms` with `navigate: true`, do this.
 

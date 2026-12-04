@@ -2,7 +2,9 @@
 
 [Concepts](concepts.md) · [Docs home](README.md) · [Data flow](data-flow.md)
 
-Valetudo and Home Assistant talk to the integration. The integration talks to the addon. The addon talks to the GPU matcher when `match_backend` is `remote`. When `match_backend` is `embedded`, the addon runs the CPU matcher itself.
+Valetudo is the firmware on the vacuum. It publishes the live map over HTTP. Home Assistant and Valetudo talk to the integration. The integration talks to the addon. The addon talks to the GPU matcher when `match_backend` is `remote`. When `match_backend` is `embedded`, the addon runs the CPU matcher itself.
+
+Match words, including particle and grid, are defined in [Concepts](concepts.md).
 
 The integration does not load when the addon is down. There is no `brain_mode`.
 
@@ -28,11 +30,11 @@ flowchart LR
 
 | Piece | Owns | Does not own |
 | --- | --- | --- |
-| Addon and `rsb_core/` | Routing, zone plans, coverage, golden rollover, CPU match, live-rematch throttle | Valetudo credentials, CUDA kernels |
-| GPU service | Likelihood, particle, and grid match over HTTP | HA or addon state, rematch policy |
+| Addon and `rsb_core/` | Routing, zone plans, coverage, golden rollover, CPU match, live-rematch throttle | Valetudo credentials, the GPU kernels |
+| GPU service | Particle and grid match over HTTP | HA or addon state, the decision to rematch |
 | HA integration | Valetudo HTTP, entities, the card, and the waits that talk to the robot. Each search is `POST /v1/compute` | A second copy of those algorithms, match throttle |
 | Lovelace card | Drawing rooms, the overlay, WebSocket calls | Match math, rematch decisions |
-| Valetudo | Live map bytes, GoTo, zone clean | Your golden rooms |
+| Valetudo | Live map bytes, drive-to-point, rectangle clean | Your golden rooms |
 
 ## Code map
 

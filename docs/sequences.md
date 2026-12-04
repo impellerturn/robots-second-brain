@@ -4,9 +4,9 @@
 
 These diagrams are time order. Payloads are in [Data flow](data-flow.md).
 
-The card is the Lovelace card `robots-second-brain-card`. HA is the coordinator plus WebSocket and services. Valetudo is the robot HTTP API. GPU is the match service. The usual port is `8090`.
+The card is the Lovelace card `robots-second-brain-card`. HA is the coordinator plus WebSocket and services. Valetudo is the firmware on the vacuum. In these diagrams it means that firmware's HTTP API. The GPU is the match service. The usual port is `8090`.
 
-A particle run can take about a second. Home Assistant must not block its event loop on that wait. The client creates a job, polls `GET /v1/jobs/{id}`, and sleeps between polls. See `gpu_match_client.py`.
+A particle is one guessed shift and rotation. A particle run scores many of those guesses. It can take about a second. Home Assistant must not block its event loop on that wait. The client creates a job, polls `GET /v1/jobs/{id}`, and sleeps between polls. See `gpu_match_client.py`.
 
 ## Explicit match
 
@@ -66,7 +66,7 @@ sequenceDiagram
 
 ## Scan until matchable
 
-`scan_until_matchable` runs for at most 10 minutes. For the first 2 minutes it can start a normal clean. After that it sends GoTo targets on free floor. It rematches until confidence reaches the threshold or the time runs out.
+`scan_until_matchable` runs for at most 10 minutes. For the first 2 minutes it can start a normal clean. BasicControl is Valetudo's command for that start. GoTo is Valetudo's command to drive to one point. After 2 minutes the scan sends GoTo targets on free floor. It rematches until confidence reaches the threshold or the time runs out.
 
 ```mermaid
 sequenceDiagram

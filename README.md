@@ -1,6 +1,8 @@
 # RobotsSecondBrain
 
-RobotsSecondBrain keeps a reference floor plan for a Valetudo vacuum that forgets its map. The usual robot is a Xiaomi Mi Robot V1.
+RobotsSecondBrain keeps a reference floor plan for a vacuum that forgets its map. The usual robot is a Xiaomi Mi Robot V1.
+
+The robot runs Valetudo. Valetudo is firmware on the vacuum. It replaces the vendor cloud app and publishes the current map on your network.
 
 After a mapping run the home looks the same. The coordinates are not the same. A room you drew yesterday misses today.
 

@@ -6,7 +6,7 @@ The two times you run a match are in the [README](../README.md). This page names
 
 ## The problem
 
-A Xiaomi Mi Robot V1 class robot does not keep a map between sessions. After a mapping run, Valetudo exposes a new live map.
+Valetudo is the firmware on the robot. It serves the map over HTTP. A Xiaomi Mi Robot V1 does not keep that map between sessions. After a mapping run, Valetudo exposes a new live map.
 
 Three things change.
 
@@ -14,7 +14,7 @@ Three things change.
 - The map can rotate by about 0°, 90°, 180°, or 270°. Those are the wall-align angles.
 - A small extra shift and rotation can remain around the dock.
 
-A zone drawn on the previous coordinates misses on the new map.
+A room drawn on the previous coordinates misses on the new map.
 
 ## Golden map
 
@@ -30,22 +30,24 @@ The live map is the map Valetudo exposes over HTTP now. It grows while the robot
 
 ## Transform
 
-A rigid 2D transform maps golden centimetres to live centimetres.
+A transform turns a point on the golden map into a point on the live map. Take the golden point, rotate it, then shift it.
 
-\[
-\begin{pmatrix}x'\\y'\end{pmatrix}
+$$
+\begin{pmatrix} x' \\ y' \end{pmatrix}
 =
 R(\theta)
-\begin{pmatrix}x\\y\end{pmatrix}
+\begin{pmatrix} x \\ y \end{pmatrix}
 +
-\begin{pmatrix}d_x\\d_y\end{pmatrix}
-\]
+\begin{pmatrix} d_x \\ d_y \end{pmatrix}
+$$
 
-Stored fields are `dx_cm`, `dy_cm`, `theta_rad`, and `confidence`.
+$(x, y)$ is a point on the golden map, in centimetres. $(x', y')$ is the same point on the live map. $R(\theta)$ is the rotation. $\theta$ is the angle. $d_x$ and $d_y$ are the shift.
 
-Confidence is the minimum of the golden-to-live score and the live-to-golden score. Each score is a likelihood field, as in Olson CSM. The matcher smears one map's walls with a Gaussian kernel. Sigma is about 1.5 px. It looks up the other map's wall samples on that field. The golden field stays cached across rematches. The live field is built only for the final symmetric score.
+Stored fields are `dx_cm`, `dy_cm`, `theta_rad`, and `confidence`. `theta_rad` is $\theta$ in radians.
 
-The lower score wins. A small live map does not pass when only one direction matches.
+Confidence asks both directions. Do the golden walls land on the live walls? Do the live walls land on the golden walls? The lower score wins. A small live map does not pass when only one direction matches.
+
+Each score is a likelihood field. The matcher blurs the walls by about 1.5 pixels, so a wall a few centimetres off still counts. The blur falls off smoothly around each wall. The golden blur stays cached across rematches. The live blur is built only for the final score.
 
 ```mermaid
 flowchart LR
@@ -55,18 +57,22 @@ flowchart LR
 
 ## Wall-align angles
 
-Valetudo snaps map orientation to walls. The matchers search multiples of 90°.
+Valetudo snaps the map to the walls. The useful rotations are 0°, 90°, 180°, and 270°. Two matchers search those angles. You pick one with `match_mode`.
 
-| Mode | How phi is handled |
+Grid mode tries those four angles, then a window of ±10° around the winner.
+
+Particle mode keeps many guesses at once. One particle is one guess. The guess has a shift and a rotation. The matcher scores every particle against the walls and keeps the better ones. About 90% of the particles start near 0°, 90°, 180°, or 270°. If both maps show the charger, some particles start from the two chargers as the same point. Other particles sit on a grid across the golden map, so a partial scan can still land in the right room.
+
+| Mode | How the rotation is searched |
 | --- | --- |
-| Grid, `mode=grid` | Score 0°, 90°, 180°, and 270°. Then score a fine window of ±10° around the winner. |
-| Particle, `mode=particle` | About 90% of particles start near 0°, 90°, 180°, or 270°. When both maps have a charger, particles also start on dock-to-dock anchors. A translation lattice covers partial scans. |
+| Grid, `mode=grid` | Four wall angles, then ±10° around the winner. |
+| Particle, `mode=particle` | Many particles. Most start on the four wall angles. |
 
 Details are in the [GPU match service](gpu-match-service.md).
 
 ## Rooms and Valetudo zones
 
-You edit polygons on the golden map. Valetudo zone cleaning wants axis-aligned rectangles in live coordinates.
+You edit polygons on the golden map. A Valetudo zone is the rectangle the robot accepts for a clean. The sides of that rectangle stay parallel to the live map axes.
 
 The addon turns each polygon into live rectangles with `POST /v1/compute/zones`. Home Assistant sends those rectangles as a Valetudo zone clean. Finished-zone coverage uses `POST /v1/compute/coverage`.
 

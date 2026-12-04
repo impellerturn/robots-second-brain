@@ -51,12 +51,12 @@ flowchart TB
 
 ## Score
 
-For a candidate `(dx, dy, theta)` the matcher does four things.
+A candidate is one shift and one rotation. The shift is `dx` and `dy`, in centimetres. The rotation is `theta`. The formula is in [Concepts](concepts.md). The matcher does four things.
 
 1. Take sampled golden wall points in centimetres.
-2. Apply `R(theta)` and the translation.
-3. Test whether those points land on live wall occupancy.
-4. Score live walls on the cached golden likelihood field, and golden walls on a live field built once. Confidence is the minimum of both directions.
+2. Rotate them by `theta` and add the shift.
+3. Test whether those points land on live wall pixels.
+4. Score both directions on a likelihood field. That field is the blurred wall map from [Concepts](concepts.md). Confidence is the lower of the two directions.
 
 ```mermaid
 flowchart LR
@@ -65,7 +65,7 @@ flowchart LR
   OCC -->|hit rate| S[Score]
 ```
 
-Grid match walks a fixed set of candidates. That set is the wall-align angles plus a fine window. Particle match keeps thousands of hypotheses and updates them. The loop is in [Sequence diagrams](sequences.md).
+Grid mode tries the four wall angles, then a small window around the winner. Particle mode keeps thousands of particles and updates them. A particle is one guessed shift and rotation. The loop is in [Sequence diagrams](sequences.md).
 
 ## Who reads the transform
 
@@ -80,7 +80,7 @@ flowchart TB
   T --> M[Missions / zone samples]
 ```
 
-A new Valetudo map `nonce` means the live session changed. With Live matching on, the integration sends that fingerprint to the addon. The addon decides the rematch. Otherwise you call match yourself, or you run a scan.
+`nonce` is the id Valetudo writes on the current map. A new `nonce` means the live session changed. With Live matching on, the integration sends that fingerprint to the addon. The addon decides the rematch. Otherwise you call match yourself, or you run a scan.
 
 ## Where data lives
 

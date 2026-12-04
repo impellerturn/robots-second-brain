@@ -2,9 +2,9 @@
 
 [Architecture](architecture.md) · [Docs home](README.md) · [Deployment](deployment.md)
 
-This HTTP service scores live walls against a golden map. The addon posts a job. The service returns a rigid transform and a confidence.
+This HTTP service scores live walls against a golden map. The addon posts a job. The service returns a rigid transform and a confidence. Particle mode and grid mode are defined in [Concepts](concepts.md).
 
-It runs on a CUDA host. `force_cpu` exists for a smoke test.
+It runs on a host with an NVIDIA GPU. CUDA is NVIDIA's library for that GPU. `force_cpu` runs the same match on the CPU, for a smoke test.
 
 The service does not store Home Assistant state. It does not see Valetudo credentials. It sees pixel lists and match parameters.
 

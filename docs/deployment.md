@@ -1,125 +1,95 @@
 # Deployment
 
-← [GPU match service](gpu-match-service.md) · [Docs home](README.md) · [Architecture](architecture.md) →
+[GPU match service](gpu-match-service.md) · [Docs home](README.md) · [Architecture](architecture.md)
 
-Public docs describe **interfaces**, not a specific home network layout.
+These steps place the processes. They do not describe a home network.
 
-Logical chain:
+Install the integration and the card from the [README](../README.md).
 
-**Valetudo + Home Assistant** ↔ **RSB integration** ↔ **RSB addon** ↔ **GPU matching service**
+## Start the addon
 
-## Home Assistant integration
+The addon folder is `addon_robots_second_brain/`. It is a Supervisor addon. It runs `rsb_core/`.
 
-### HACS / manual
+Valetudo credentials stay in the integration. Addon options are in [DOCS.md](../addon_robots_second_brain/DOCS.md).
 
-1. Install `custom_components/robots_second_brain` (HACS custom repo or copy).
-2. Restart Home Assistant Core.
-3. Add integration **RobotsSecondBrain** — Valetudo host, user, password, vacuum
-   entity.
-4. Add Lovelace card `custom:robots-second-brain-card`.
-
-### Addon brain (required)
-
-Repo folder `addon_robots_second_brain/` — Supervisor addon. Shared domain code:
-`rsb_core/`. Valetudo secrets stay in the integration; the addon needs
-`match_backend` / `match_url` / `match_mode` / bridge+auth tokens. There is
-**no** `brain_mode` and no HA in-process brain.
-
-Local smoke (no Supervisor):
+Local smoke, without Supervisor:
 
 ```bash
 export RSB_STORAGE=/tmp/rsb-data RSB_BIND_HOST=127.0.0.1 RSB_PORT=8099
 export RSB_BRIDGE_TOKEN=replace-me RSB_AUTH_TOKEN=replace-me
-# optional remote matcher:
-# export RSB_MATCH_URL=http://127.0.0.1:8090
+export RSB_MATCH_BACKEND=embedded
 python3 addon_robots_second_brain/run.py
 ```
 
-Integration options (required for Addon):
+For a remote matcher, also set `RSB_MATCH_URL` to the GPU base URL, for example `http://127.0.0.1:8090`.
+
+On the integration, set these options.
 
 | Option | Meaning |
 | --- | --- |
-| `addon_url` | e.g. `http://127.0.0.1:8099` (required) |
-| `addon_token` / `bridge_token` | Auth between HA and addon (set explicitly) |
+| `addon_url` | Addon base URL. Example: `http://127.0.0.1:8099`. Required. |
+| `addon_token` and `bridge_token` | Auth between Home Assistant and the addon. Set both yourself. |
 
-### Options worth setting
+## Dashboard helpers
 
-| Option | Meaning |
-| --- | --- |
-| Addon `match_url` | Base URL of your GPU matcher when `match_backend=remote` |
-| Addon `match_mode` | `particle` (default) or `grid` |
-| Confidence thresholds | Post-map / early-match gates (Addon) |
+Create two `input_boolean` helpers. Put the tiles next to each other.
 
-### Dashboard helpers (recommended)
-
-Create two `input_boolean`s and place tiles next to each other:
-
-- Zone debug → wire as `zone_debug_entity` on the card
-- Live matching → entity id
-  `input_boolean.robotssecondbrain_live_matching` (coordinator default)
+- Zone debug. Set it as `zone_debug_entity` on the card.
+- Live matching. The default entity id is `input_boolean.robotssecondbrain_live_matching`.
 
 ## GPU matcher
 
-Requirements: NVIDIA driver + CUDA toolkit matching the card, Python with
-`numpy` + `pycuda`, a free TCP port for the HTTP API (commonly **8090**).
+You need an NVIDIA driver and a CUDA toolkit that match the card. You need Python with `numpy` and `pycuda`. The HTTP port is commonly `8090`.
 
-Run `gpu_match_service/server.py` (or your own process manager) so the Addon /
-integration can reach `match_url` / `gpu_match_url`. Author-specific deploy
-helpers are not shipped in the public tree.
+Start and API are in the [GPU match service](gpu-match-service.md). Point addon `match_url` and integration `gpu_match_url` at that base URL.
 
-### Health check
+Health check:
 
 ```bash
 curl -sS "$RSB_MATCH_URL/health"
-# expect cuda_ok true when CUDA is available
 ```
 
-### Smoke particle match
+Expect `cuda_ok` true when CUDA loads.
 
-```bash
-curl -sS -X POST "$RSB_MATCH_URL/v1/particle_match" \
-  -H 'Content-Type: application/json' \
-  -d '{"pixel_size":5,"golden_walls":[[0,0],[1,0]],"live_walls":[[0,0],[1,0]],"mode":"particle","n_particles":200,"n_min":50,"max_rounds":5,"force_cpu":false}'
-```
+Keep the matcher off the public internet. It has no built-in auth.
 
-Keep the matcher off the public internet. There is no built-in auth.
+Matcher-only edits do not need a Home Assistant core restart. Restart the match service, run Match or a scan, and read the overlay. Agent rules for that loop are in [AGENTS.md](../AGENTS.md).
 
-## Develop / tune loop
-
-```mermaid
-flowchart LR
-  E[Edit particle.py / engine.py] --> R[Restart match service]
-  R --> T[Trigger Match or scan in HA]
-  T --> O[Inspect overlay / confidence]
-  O --> E
-```
-
-No HA core restart for matcher-only changes. Documented also in
-[AGENTS.md](../AGENTS.md) for automated contributors.
-
-## Tests (repo)
+## Tests
 
 ```bash
 python3 scripts/generate_synthetic_fixtures.py
-./scripts/run_unit_tests.sh          # katalog + unit; algorithm tests call rsb_core
-./scripts/run_ha_tests.sh            # needs .venv-ha
+./scripts/run_unit_tests.sh
+./scripts/run_ha_tests.sh
 ./scripts/run_frontend_unit_tests.sh
-# Heavy match cases F26–F30 need a reachable matcher:
-# export RSB_MATCH_URL=http://127.0.0.1:8091
 ```
 
-Fixtures resolve via `tests/fixture_paths.py`: `testdata/private/<name>` if
-present, else `testdata/synthetic/<name>`.
+`run_ha_tests.sh` needs the repo virtualenv `.venv-ha`. Heavy match tests read `RSB_MATCH_URL`. If that variable is missing, those tests skip.
 
-Feature catalogue:  
-[`custom_components/robots_second_brain/tests/TESTKATALOG.md`](../custom_components/robots_second_brain/tests/TESTKATALOG.md)
+```bash
+export RSB_MATCH_URL=http://127.0.0.1:8091
+```
+
+`tests/fixture_paths.py` uses `testdata/private/<name>` when that golden map exists. Otherwise it uses `testdata/synthetic/<name>`.
+
+Regenerate the README card pictures from the synthetic full map.
+
+```bash
+python3 scripts/build_card_showcase_payload.py
+```
+
+Then, in `frontend`, run:
+
+```bash
+RSB_SCREENSHOTS=1 npx playwright test --config=playwright.screenshots.config.js
+```
 
 ## Troubleshooting
 
 | Symptom | Check |
 | --- | --- |
-| Match never uses the GPU | `gpu_match_url` / Addon `match_url`, routing to the service, `/health`; Addon still answers `/v1/compute/match` |
-| Integration will not load | Addon health at `addon_url`; there is no HA-only mode |
-| `cuda_ok: false` | Driver, `LD_LIBRARY_PATH`, PyCUDA on the GPU host |
-| Card lag with Live-Matching on | Turn helper off while developing; particle runs are heavier than a no-op poll |
-| Overlay still wrong after matcher restart | Hard-reload Lovelace; confirm job `mode` and `backend` in logs |
+| Match never uses the GPU | `gpu_match_url`, addon `match_url`, the route to the service, and `/health`. The addon still answers `/v1/compute/match`. |
+| Integration will not load | Addon health at `addon_url`. There is no Home Assistant-only mode. |
+| `cuda_ok` is false | Driver, `LD_LIBRARY_PATH`, and PyCUDA on the GPU host. |
+| The card lags with Live matching on | Turn the helper off. A particle run costs more than an idle poll. |
+| Overlay is still wrong after a matcher restart | Hard-reload Lovelace. Confirm job `mode` and `backend` in the logs. |

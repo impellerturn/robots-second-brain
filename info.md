@@ -1,3 +1,3 @@
 ## RobotsSecondBrain
 
-HACS-Integration: Golden-Map-Matching und Zonen-Umrechnung für Valetudo-Sauger ohne persistente Karte (z. B. Mi Robot V1). Die Rechnung liegt im Addon und auf dem GPU-Matcher. Home Assistant spricht mit Valetudo und mit der Oberfläche. Ohne Addon startet die Integration nicht.
+RobotsSecondBrain keeps a reference floor plan for a Valetudo vacuum that forgets its map. The usual robot is a Xiaomi Mi Robot V1.

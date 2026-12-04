@@ -1,32 +1,32 @@
-# Agent guidance — RobotsSecondBrain
+# Agent guidance for RobotsSecondBrain
 
-## Designregel: Addon-/GPU-Hirn, HA nur Hände (verbindlich)
+## Designregel: Addon rechnet, HA spricht nur mit Valetudo und der Karte
 
-**Neue Arbeit gehört nicht mehr in die HA-Integration als Hirn.**
+Feature-Logik liegt in `rsb_core/` und im Addon. `gpu_match_service/` macht das Scan-Matching. Die Integration macht Valetudo-HTTP, Entities, die Lovelace-Karte und die Bridge.
 
 | Wo arbeiten | Was dort hingehört |
 |-------------|-------------------|
-| **`rsb_core/` + `addon_robots_second_brain/`** | Routing, Session-FSM, Match-Orchestrierung (wann/warum rematchen, Warm-Start, Gate X/Y/Z), Golden/Räume/Missionen, Policies |
-| **`gpu_match_service/`** | Scan-Matching-Algorithmus, Scoring, CUDA, Partikel/Grid, Match-HTTP-API |
-| **`custom_components/robots_second_brain/`** | **Nur** Valetudo-HTTP, Vacuum-/HA-Entities, Lovelace-Card/UI, Services/WS als Bridge zum Hirn, Robot-Ops-Executor |
+| `rsb_core/` und `addon_robots_second_brain/` | Routing, Session-FSM, Match-Orchestrierung (wann und warum rematchen, Warm-Start, Gate X/Y/Z), Golden, Räume, Missionen, Policies. Option `match_backend` ist `remote` oder `embedded`. |
+| `gpu_match_service/` | Scan-Matching, Scoring, CUDA, Partikel, Grid, Match-HTTP-API |
+| `custom_components/robots_second_brain/` | Valetudo-HTTP, Vacuum- und HA-Entities, Lovelace-Card, Services und WebSocket als Bridge, Robot-Ops-Executor |
 
 ### Verbindliche Konsequenzen für Agents
 
-1. Feature-Logik (Navigation, Match-Throttle, Missionen, FSM, …) in **`rsb_core` / Addon** implementieren — nicht in `coordinator.py` „schnell mal“ erweitern.
-2. Matcher-Tuning und neue Match-APIs nur in **`gpu_match_service/`**. Danach genügt ein neuer Match-/Suchfahrt-Lauf — kein `ha core restart`, solange nur der Matcher getuned wird.
-3. HA-Änderungen nur, wenn Entities, Card, Valetudo-Client oder Bridge/Proxy betroffen sind.
-4. **Keine** Valetudo-Secrets im Addon. Integration bleibt alleiniger Valetudo-Zugang.
-5. **Kein `brain_mode`, kein Legacy-In-Process-Hirn.** Das Addon ist Pflicht. Die Integration startet ohne erreichbares Addon nicht. Wegsuche, CPU-Matcher, Zonenplaner, Golden-Update, Editor und Zonenabdeckung existieren nur in `rsb_core` (Addon-Image) oder `gpu_match_service/`. Die Integration ruft `POST /v1/compute/{op}` und behält keine zweite Kopie.
-6. Katalog: Hirn/Bridge **F40–F43**; Match-Throttle **F44**; Zonenabdeckung **F45**; Matcher **F26/F27/…**.
-7. Tests der Algorithmen importieren `rsb_core` (dieselbe `run_compute`-Funktion, die der Addon-HTTP-Handler aufruft). Es gibt keine Suite „ohne Addon“ und keine Algorithmus-Kopie unter `custom_components/`.
-8. **Keine Heimnetz-/VLAN-/Host-Dokumentation** in öffentlichen Dateien. Nur die logische Kette Valetudo+HA ↔ Integration ↔ Addon ↔ GPU.
-9. **Keine persönlichen Karten** committen. Public fixtures: `testdata/synthetic/`. Private: `testdata/private/` (gitignored).
+1. Feature-Logik für Navigation, Match-Throttle, Missionen und FSM in `rsb_core` oder im Addon implementieren. Nicht in `coordinator.py` erweitern.
+2. Matcher-Tuning und neue Match-APIs nur in `gpu_match_service/`. Danach den Match-Dienst neu starten und einen Match oder eine Suchfahrt laufen lassen. Kein `ha core restart`, solange nur der Matcher geändert wurde.
+3. HA-Änderungen nur, wenn Entities, Card, Valetudo-Client oder Bridge betroffen sind.
+4. Keine Valetudo-Secrets im Addon. Die Integration bleibt der einzige Valetudo-Zugang.
+5. Es gibt kein `brain_mode`. Das Addon ist Pflicht. Die Integration startet ohne erreichbares Addon nicht. Wegsuche, CPU-Matcher, Zonenplaner, Golden-Update, Editor und Zonenabdeckung existieren nur in `rsb_core` oder in `gpu_match_service/`. Die Integration ruft `POST /v1/compute/{op}` und behält keine zweite Kopie. Unter `custom_components/` liegen keine Dateien `pathfinding.py`, `matcher.py`, `zone_optimizer.py`, `golden_update.py`, `editor.py` oder `zone_coverage.py`.
+6. Katalog: Hirn und Bridge sind F40 bis F43. Match-Throttle ist F44. Zonenabdeckung ist F45. Matcher sind F26 und F27.
+7. Tests der Algorithmen importieren `rsb_core`. Sie rufen dieselbe `run_compute`-Funktion auf, die der Addon-HTTP-Handler aufruft. Es gibt keine Suite ohne Addon und keine Algorithmus-Kopie unter `custom_components/`.
+8. Keine Heimnetz-, VLAN- oder Host-Dokumentation in öffentlichen Dateien. Öffentliche Doku nennt die Kette Valetudo und Home Assistant, dann Integration, dann Addon, dann GPU.
+9. Keine persönlichen Karten committen. Öffentliche Fixtures liegen in `testdata/synthetic/`. Private Fixtures liegen in `testdata/private/` und sind gitignored.
 
-Diese Regel gilt für **alle** Agents und Sessions. Altcode mit In-Process-Hirn wird entfernt, nicht hinter Flags belassen.
+Diese Regel gilt für alle Agents und Sessions.
 
 ## Testkatalog-Pflicht (verbindlich)
 
-Jedes Feature — bestehende und **zukünftige** — braucht im Testkatalog
+Jedes Feature, auch ein zukünftiges, braucht im Testkatalog
 
 `custom_components/robots_second_brain/tests/TESTKATALOG.md`
 
@@ -35,15 +35,15 @@ mindestens:
 - **10 Gut-Fälle** und
 - **25 Schlecht-Fälle**,
 
-die dieses Feature **plausibel** abtesten (nicht nur erwähnen).
+die dieses Feature konkret abtesten. Ein reiner Name im Katalog reicht nicht.
 
 ### Regeln
 
 1. **Vor Implementierung oder Erweiterung** eines Features: Katalog-Einträge anlegen oder schärfen (IDs `Fnn-G01…G10` / `Fnn-S01…S25`).
 2. **Neue Features** bekommen eine neue Feature-ID (`F11`, `F12`, …) mit eigenem 10+25-Block.
-3. **Bestehende automatisierte Tests** dürfen die Fälle abdecken — dann im Katalog (oder in einer Abdeckungszeile) die **Katalog-ID** und den **Testnamen** verknüpfen.
+3. Bestehende automatisierte Tests dürfen die Fälle abdecken. Dann im Katalog die Katalog-ID und den Testnamen verknüpfen.
 4. Ein Test darf mehrere IDs abdecken, wenn er das plausibel tut; umgekehrt darf eine ID später mehrere Tests brauchen.
-5. „Plausibel“ heißt: Der Fall beschreibt ein konkretes Verhalten oder einen konkreten Fehlerpfad des Features (inkl. Atomarität, Abbruch, Migration), nicht nur eine Wiederholung des Feature-Namens.
+5. Ein Fall beschreibt ein konkretes Verhalten oder einen konkreten Fehlerpfad. Dazu gehören Atomarität, Abbruch und Migration. Eine Wiederholung des Feature-Namens reicht nicht.
 6. Katalog und Code bei Verhaltensänderungen **mitziehen** (z. B. Golden-Update mit Match + Asset-Transform + atomarem Commit).
 
 ### Abdeckungsnotiz (Beispiel)
@@ -55,7 +55,7 @@ F01-S07 ← tests/test_golden_update.py::test_plan_rollover_aborts_on_low_confid
 
 ### Nicht verhandelbar
 
-Ohne erfüllten 10/25-Katalogblock gilt ein Feature bzw. eine Feature-Änderung als **nicht abnahmefähig** für die Testplanung — auch wenn schon etwas Code existiert.
+Ohne erfüllten 10/25-Katalogblock ist ein Feature für die Testplanung nicht abnahmefähig. Das gilt auch, wenn schon Code existiert.
 
 ## GPU-Scan-Match entwickeln (ohne HA-Neustart)
 
@@ -63,16 +63,11 @@ Das Scan-Matching (Kandidatensuche, Scoring, CUDA) lebt in `gpu_match_service/`.
 URL und Ports setzt der Betreiber; schwere Tests lesen **`RSB_MATCH_URL`** bzw.
 **`RSB_MATCH_URL_TEST`** / **`RSB_MATCH_URL_PROD`**. Fehlt die Env → `pytest.skip`.
 
-**Wichtig für Agents:** Algorithmus und Parameter am Matcher dort ändern und den
-Dienst neu starten. Danach genügt ein neuer Match- oder Suchfahrt-Lauf — **kein**
-`ha core restart` und **kein** Card-/Frontend-Reload, solange nur der Matcher
-getuned wird. Core/Card neu nur bei Änderungen an Integration/Bridge, Optionen
-oder Lovelace-JS.
+Algorithmus und Parameter am Matcher ändern und den Dienst neu starten. Danach einen Match oder eine Suchfahrt laufen lassen. Kein `ha core restart` und kein Card-Reload, solange nur der Matcher geändert wurde. Core oder Card neu laden nur bei Änderungen an Integration, Bridge, Optionen oder Lovelace-JS.
 
 ### Tests: GPU per HTTP (bevorzugt für schwere Fälle)
 
-Schwere Match-/Particle-/GT-Tests sollen den konfigurierten Match-HTTP-Dienst
-nutzen — nicht lokal CPU-Partikel nachbauen, wenn GPU erreichbar ist.
+Schwere Match-Tests nutzen den konfigurierten Match-HTTP-Dienst. Bei erreichbarer GPU keine lokale CPU-Kopie des Partikelfilters bauen.
 
 - URL nur aus Env (`RSB_MATCH_URL` / `RSB_MATCH_URL_TEST`). Unreachable → skip.
 - Reine Logik-Unit-Tests (Throttle-Gate, Fingerprint, Bridge-Contracts) bleiben ohne GPU.
@@ -87,17 +82,6 @@ oder `grid`.
 Prod-Defaults zur Abnahme: Likelihood **σ=1.0**, **N≈800**, Translations-Gitter +
 Multi-Basin-Elite, Confidence live→golden (+ Floor-Agreement). Bench:
 `scripts/bench_bedroom_partial.py` (braucht `RSB_MATCH_URL`).
-
-## Addon-Hirn / HA-Hände (siehe Designregel oben)
-
-Kurzform derselben verbindlichen Regel:
-
-- **Addon** (`addon_robots_second_brain/`, Package `rsb_core/`): Routing, Session-FSM,
-  Match-Orchestrierung, Golden/Räume/Missionen. Option `match_backend=remote|embedded`.
-- **GPU-Service** (`gpu_match_service/`): Matching-Mathematik und CUDA.
-- **Integration**: Valetudo-HTTP, Vacuum-Entity, Card, Services/WS. Schwere Schritte sind HTTP an `/v1/compute`. **Keine** Valetudo-Secrets im Addon. **Keine** Dateien `pathfinding.py`, `matcher.py`, `zone_optimizer.py`, `golden_update.py`, `editor.py`, `zone_coverage.py` in der Integration.
-- Katalog **F40** RobotIO, **F41** Bridge, **F42** Addon-API, **F43** Thin Proxy (Addon Pflicht), **F44** Match-Throttle.
-- Kein `brain_mode` — nur Addon-Hirn + HA-Hände.
 
 ## TDD
 

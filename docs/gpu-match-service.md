@@ -1,13 +1,12 @@
 # GPU match service
 
-← [Architecture](architecture.md) · [Docs home](README.md) · [Deployment](deployment.md) →
+[Architecture](architecture.md) · [Docs home](README.md) · [Deployment](deployment.md)
 
-Optional HTTP service that scores live walls against a golden map. The Addon or
-integration posts jobs; the service returns a rigid transform and confidence.
+This HTTP service scores live walls against a golden map. The addon posts a job. The service returns a rigid transform and a confidence.
 
-It is designed for CUDA hosts. CPU fallback (`force_cpu`) exists for smoke tests.
+It runs on a CUDA host. `force_cpu` exists for a smoke test.
 
-## Role in the stack
+The service does not store Home Assistant state. It does not see Valetudo credentials. It sees pixel lists and match parameters.
 
 ```mermaid
 flowchart LR
@@ -16,16 +15,25 @@ flowchart LR
   addon --> gpu["GPU_matching_service"]
 ```
 
-The service never stores HA state and never sees Valetudo credentials — only
-pixel lists and match parameters.
+## Run
 
-## API sketch
+On the GPU host, from the repo root:
 
-- `GET /health` — process up; `cuda_ok` when kernels load
-- `POST /v1/jobs` — enqueue match; poll `GET /v1/jobs/{id}`
-- `POST /v1/particle_match` / `POST /v1/match` — synchronous helpers for benches
+```bash
+python3 gpu_match_service/server.py
+```
 
-Typical health payload:
+`MAPMATCH_HOST` sets the bind address. `MAPMATCH_PORT` sets the port. The default port is `8090`.
+
+Health and the public-internet rule are in [Deployment](deployment.md).
+
+## API
+
+- `GET /health` reports that the process is up. `cuda_ok` is true when the kernels load.
+- `POST /v1/jobs` enqueues a match. Poll `GET /v1/jobs/{id}`.
+- `POST /v1/particle_match` and `POST /v1/match` are synchronous helpers for benches.
+
+A typical health body:
 
 ```json
 {
@@ -35,13 +43,16 @@ Typical health payload:
 }
 ```
 
-## Configuration
+Smoke particle match:
 
-Point Addon `match_url` / integration `gpu_match_url` at the service base URL.
-There is **no built-in auth**; only trusted callers should reach the port.
+```bash
+curl -sS -X POST "$RSB_MATCH_URL/v1/particle_match" \
+  -H 'Content-Type: application/json' \
+  -d '{"pixel_size":5,"golden_walls":[[0,0],[1,0]],"live_walls":[[0,0],[1,0]],"mode":"particle","n_particles":200,"n_min":50,"max_rounds":5,"force_cpu":false}'
+```
 
-Acceptance fixtures for benches live under `testdata/synthetic/` (or local
-`testdata/private/`). Set `RSB_MATCH_URL` when running heavy katalog cases.
+Point addon `match_url` and integration `gpu_match_url` at the service base URL.
 
-See also [`../gpu_match_service/README.md`](../gpu_match_service/README.md) and
-[`../SECURITY.md`](../SECURITY.md).
+Bench fixtures live in `testdata/synthetic/`. A local copy can live in `testdata/private/`. Heavy tests need `RSB_MATCH_URL`. The bench script is `scripts/bench_bedroom_partial.py`.
+
+See [Security](../SECURITY.md).

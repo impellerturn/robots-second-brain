@@ -2,33 +2,26 @@
 
 ## Component trust
 
-RobotsSecondBrain is a **local automation stack**. Public docs describe only the
-logical chain:
+RobotsSecondBrain runs on your network. The chain is Valetudo and Home Assistant, then the integration, then the addon, then the GPU matcher.
 
-**Valetudo + Home Assistant** ↔ **RSB integration** ↔ **RSB addon** ↔ **GPU matching service**
-
-How you place those processes on hosts or networks is your deployment choice.
-Do not expose the Addon HTTP API or the GPU matcher to the public internet.
+You choose the hosts. Do not expose the addon HTTP API on the public internet. Do not expose the GPU matcher on the public internet.
 
 ## Secrets
 
-- **Valetudo username/password** stay in the Home Assistant config entry only.
-  The Addon must not receive them.
-- **Addon `auth_token` / `bridge_token`** are shared secrets between HA and the
-  Addon. Leave them empty in defaults; set strong values before binding beyond
-  loopback.
-- Open bind (`0.0.0.0` / `::`) requires a non-empty `auth_token`.
+The Valetudo username and password stay in the Home Assistant config entry. The addon must not receive them.
+
+`auth_token` and `bridge_token` are shared secrets between Home Assistant and the addon. Defaults are empty. Set strong values before you bind beyond loopback.
+
+An open bind on `0.0.0.0` or `::` requires a non-empty `auth_token`.
 
 ## GPU matcher
 
-The GPU HTTP service has **no built-in auth**. Treat reachability as the trust
-boundary: only components that should call it may reach the port. It receives
-wall/floor pixel lists and match parameters, never Valetudo credentials.
+The GPU HTTP service has no built-in auth. Only callers that should use it may reach the port. It receives wall and floor pixel lists and match parameters. It never receives Valetudo credentials.
 
 ## Maps and privacy
 
-Do not commit personal floor plans, live HA snapshots, or real room labels.
-Use `testdata/synthetic/` for public tests. Keep real fixtures under
-`testdata/private/` (gitignored).
+Do not commit a personal floor plan, a live Home Assistant snapshot, or real room labels from your home.
 
-Home Assistant diagnostics redact tokens/passwords and omit map pixel payloads.
+Use `testdata/synthetic/` for public tests. Keep real fixtures under `testdata/private/`. That path is gitignored.
+
+Home Assistant diagnostics redact tokens and passwords. They omit map pixel payloads.

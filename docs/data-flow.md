@@ -1,37 +1,14 @@
 # Data flow
 
-← [Architecture](architecture.md) · [Docs home](README.md) · [Sequences](sequences.md) →
+[Architecture](architecture.md) · [Docs home](README.md) · [Sequences](sequences.md)
 
-## Commands and robot-ops (Addon path)
+This page is what moves. Time order is in [Sequence diagrams](sequences.md). Who owns each step is in [Architecture](architecture.md).
 
-```mermaid
-sequenceDiagram
-  participant Card
-  participant Intg as Integration
-  participant Addon
-  participant Val as Valetudo
-  Card->>Intg: service / WS command
-  Intg->>Addon: user command
-  Addon->>Intg: robot op get_map/goto/...
-  Intg->>Val: Valetudo HTTP
-  Val-->>Intg: result
-  Intg-->>Addon: op result
-  Addon-->>Intg: state / editor feed
-  Intg-->>Card: entities / get_editor
-```
+## Map bytes
 
-The Addon is required. User-facing waits (mission steps, GoTo polls, scan)
-still sit in the integration because they talk to Valetudo. Every search,
-zone plan, coverage decision and golden rollover is
-`POST /v1/compute/{op}` on the Addon. The integration has no second copy of
-those algorithms.
+Valetudo returns JSON maps. Layers hold `compressedPixels`. Entities hold the charger and the robot.
 
-## Map bytes → structures
-
-Valetudo returns JSON maps (`layers` with `compressedPixels`, `entities` for
-charger / robot). The integration fetches them for the bridge; the Addon brain
-parses / matches / routes. Structures remain `ValetudoMap`-shaped (walls, floor,
-poses in centimetres).
+The integration fetches the JSON for the bridge. The addon parses, matches, and routes. The structures stay `ValetudoMap` shaped. Walls, floor, and poses are in centimetres.
 
 ```mermaid
 flowchart LR
@@ -44,11 +21,9 @@ flowchart LR
   VM --> P[charger / robot cm]
 ```
 
-Only **wall pixels** (plus optional chargers, floor and search knobs) are sent
-to the GPU matcher. Floor for routing and coverage is parsed inside the Addon
-from the raw map JSON the integration forwards.
+The GPU matcher receives wall pixels. It can also receive chargers, floor, and search knobs. Floor for routing and coverage is parsed in the addon from the raw map JSON the integration forwards.
 
-## Match payload (HA → GPU)
+## Match payload
 
 ```mermaid
 flowchart TB
@@ -62,7 +37,7 @@ flowchart TB
     GW[golden_walls x,y]
     LW[live_walls x,y]
     CH[chargers cm]
-    MODE["mode: particle | grid"]
+    MODE["mode: particle or grid"]
   end
   G --> SER
   L --> SER
@@ -74,65 +49,47 @@ flowchart TB
   MODE --> HTTP["POST /v1/jobs"]
 ```
 
-## Scoring idea (both matchers)
+## Score
 
-For a candidate \((d_x, d_y, \theta)\):
+For a candidate `(dx, dy, theta)` the matcher does four things.
 
 1. Take sampled golden wall points in centimetres.
-2. Apply \(R(\theta)\) and translation.
-3. Ask: do they land on live wall occupancy?
-4. Score live walls on the cached golden likelihood field (and golden on a
-   once-built live field); confidence = **min** of both directions.
+2. Apply `R(theta)` and the translation.
+3. Test whether those points land on live wall occupancy.
+4. Score live walls on the cached golden likelihood field, and golden walls on a live field built once. Confidence is the minimum of both directions.
 
 ```mermaid
 flowchart LR
-  GP[Golden wall samples] -->|Rθ + t| LP[Predicted live pixels]
+  GP[Golden wall samples] -->|R theta + t| LP[Predicted live pixels]
   LP --> OCC{On live occupancy?}
   OCC -->|hit rate| S[Score]
 ```
 
-Grid match enumerates a structured set of candidates (cardinals + fine window).
-Particle match maintains thousands of hypotheses and evolves them — see
-[GPU match service](gpu-match-service.md).
+Grid match walks a fixed set of candidates. That set is the wall-align angles plus a fine window. Particle match keeps thousands of hypotheses and updates them. The loop is in [Sequence diagrams](sequences.md).
 
-## Transform consumers
+## Who reads the transform
 
-Once a transform is stored, later steps reuse it without rematching:
+Later steps reuse a stored transform. They do not match again.
 
 ```mermaid
 flowchart TB
   T[MapTransform in coordinator]
   T --> O[Overlay / robot-on-golden]
-  T --> Z[Room polygon → live rectangles]
+  T --> Z[Room polygon to live rectangles]
   T --> N[Navigate: plan on live, show on golden]
   T --> M[Missions / zone samples]
 ```
 
-A new Valetudo map **nonce** means the live session changed. With Live-Matching
-on, the integration sends the fingerprint to the Addon, and the Addon decides
-the rematch. Otherwise you rematch explicitly or via scan.
+A new Valetudo map `nonce` means the live session changed. With Live matching on, the integration sends that fingerprint to the addon. The addon decides the rematch. Otherwise you call match yourself, or you run a scan.
 
-## Particle filter loop (GPU host)
-
-```mermaid
-flowchart TD
-  I[Init N≈800 near 0/90/180/270° + dock anchors + lattice] --> SC[Score new particles on GPU]
-  SC --> BEST[Emit best transform this round]
-  BEST --> EL[Keep top 25%]
-  EL --> MG[Merge Δxy&lt;5cm and Δφ&lt;0.3°]
-  MG --> NT[Compute N_target → floor 50]
-  NT --> RS[Resample losers near winners]
-  RS --> SC
-```
-
-## Persistence
+## Where data lives
 
 | Data | Where |
 | --- | --- |
-| Golden raw map, rooms, transform, workflow | HA Store |
-| Previous golden (one-slot revert) | HA Store |
+| Golden raw map, rooms, transform, workflow | HA store |
+| Previous golden map, one slot for revert | HA store |
 | Missions | Separate missions store under `hass.data` |
-| Live map | Ephemeral (fetched from Valetudo) |
-| Particle population | Ephemeral on GPU host per request |
+| Live map | Fetched from Valetudo, not stored as golden |
+| Particle population | On the GPU host for that request |
 
-Nothing golden is written back to the robot.
+The golden map is not written back to the robot.

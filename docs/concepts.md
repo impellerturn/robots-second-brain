@@ -1,40 +1,36 @@
 # Concepts
 
-← [Docs home](README.md) · [Architecture](architecture.md) →
+[Docs home](README.md) · [Architecture](architecture.md)
+
+The two times you run a match are in the [README](../README.md). This page names the objects those steps use.
 
 ## The problem
 
-Some Valetudo-capable robots (notably early Xiaomi V1-class devices) do **not**
-persist a map between sessions. After a mapping / full-clean run you get a new
-“live” map that looks like the same apartment, but:
+A Xiaomi Mi Robot V1 class robot does not keep a map between sessions. After a mapping run, Valetudo exposes a new live map.
 
-- the origin may have shifted,
-- the whole map may be rotated by roughly **0° / 90° / 180° / 270°** (wall
-  alignment),
-- and small residual rotation/translation remain around the dock.
+Three things change.
 
-If you draw rooms on yesterday’s coordinates, today’s zone clean will miss.
+- The origin can shift.
+- The map can rotate by about 0°, 90°, 180°, or 270°. Those are the wall-align angles.
+- A small extra shift and rotation can remain around the dock.
+
+A zone drawn on the previous coordinates misses on the new map.
 
 ## Golden map
 
-The **golden map** is the reference Valetudo map you trust: walls, floor,
-charger, and (in HA storage) your room polygons and forbidden zones.
+The golden map is the reference you keep. It holds walls, floor, the charger, your room polygons, and forbidden zones.
 
-- Stored inside Home Assistant (`robots_second_brain.<entry_id>`), not on the
-  robot.
-- Updated deliberately via `save_golden_map`. The Addon matches the old golden
-  onto the new map and remaps rooms; Home Assistant commits storage only after
-  that answer. A failed match leaves the previous golden untouched.
+Home Assistant stores it under `robots_second_brain.<entry_id>`. The robot does not store it.
+
+`save_golden_map` updates it. The addon matches the old golden map onto the new map and moves the rooms. Home Assistant writes storage only after that answer. A failed match leaves the previous golden map in place.
 
 ## Live map
 
-The **live map** is whatever Valetudo currently exposes over HTTP. It grows as
-the robot explores. Match quality is often weak early in a session and rises as
-walls fill in.
+The live map is the map Valetudo exposes over HTTP now. It grows while the robot explores. A match is often weak at the start of a session. It gets stronger as walls fill in.
 
 ## Transform
 
-A rigid 2D transform maps **golden centimetres → live centimetres**:
+A rigid 2D transform maps golden centimetres to live centimetres.
 
 \[
 \begin{pmatrix}x'\\y'\end{pmatrix}
@@ -45,51 +41,40 @@ R(\theta)
 \begin{pmatrix}d_x\\d_y\end{pmatrix}
 \]
 
-Stored fields: `dx_cm`, `dy_cm`, `theta_rad` (and `confidence`).
+Stored fields are `dx_cm`, `dy_cm`, `theta_rad`, and `confidence`.
 
-**Confidence** is the *minimum* of golden→live and live→golden **likelihood-field**
-scores (Olson CSM): each map’s walls are smeared once with a Gaussian kernel
-(σ≈1.5 px); the other map’s wall samples are looked up on that field. The golden
-field is cached across rematches; the live field is built only for the final
-symmetric score.
-That avoids a tiny live map looking “half matched” when only one direction
-scores well.
+Confidence is the minimum of the golden-to-live score and the live-to-golden score. Each score is a likelihood field, as in Olson CSM. The matcher smears one map's walls with a Gaussian kernel. Sigma is about 1.5 px. It looks up the other map's wall samples on that field. The golden field stays cached across rematches. The live field is built only for the final symmetric score.
+
+The lower score wins. A small live map does not pass when only one direction matches.
 
 ```mermaid
 flowchart LR
-  G[Golden walls / rooms] -->|R θ + t| L[Live frame]
+  G[Golden walls / rooms] -->|R theta + t| L[Live frame]
   L -->|inverse| G
 ```
 
 ## Wall-align angles
 
-Valetudo (and the robot’s SLAM) tends to snap map orientation to walls. In
-practice the interesting rotations are multiples of **90°**. The matchers
-exploit that:
+Valetudo snaps map orientation to walls. The matchers search multiples of 90°.
 
-| Mode | How φ is handled |
+| Mode | How phi is handled |
 | --- | --- |
-| Grid (`mode=grid`) | Score 0° / ±90° / 180°, then fine ±10° around the winner |
-| Particle (`mode=particle`) | ~90% of particles spawn near 0°/90°/180°/270°, dock×dock anchors when both sides have chargers, plus a golden translation lattice via the live robot (partial-scan basins) |
+| Grid, `mode=grid` | Score 0°, 90°, 180°, and 270°. Then score a fine window of ±10° around the winner. |
+| Particle, `mode=particle` | About 90% of particles start near 0°, 90°, 180°, or 270°. When both maps have a charger, particles also start on dock-to-dock anchors. A translation lattice covers partial scans. |
 
-See [GPU match service](gpu-match-service.md).
+Details are in the [GPU match service](gpu-match-service.md).
 
-## Rooms vs Valetudo zones
+## Rooms and Valetudo zones
 
-- You edit **polygons** on the golden map (Lovelace card).
-- Valetudo zone cleaning wants **axis-aligned rectangles** in live coordinates.
-- Pipeline: the Addon turns the polygon into live rectangles
-  (`POST /v1/compute/zones`), then Home Assistant sends those rectangles as a
-  Valetudo zone clean. Coverage of finished zones is decided the same way
-  (`/v1/compute/coverage`).
+You edit polygons on the golden map. Valetudo zone cleaning wants axis-aligned rectangles in live coordinates.
 
-## Workflows (product intent)
+The addon turns each polygon into live rectangles with `POST /v1/compute/zones`. Home Assistant sends those rectangles as a Valetudo zone clean. Finished-zone coverage uses `POST /v1/compute/coverage`.
 
-1. **Post-map:** finish mapping → match → store transform → clean rooms.
-2. **Early match (optional):** during a full clean, abort early once confidence
-   is high enough and switch to zone cleaning.
-3. **Scan-until-matchable:** if confidence is still low, start a normal clean for
-   up to 2 minutes (robot finds floor itself), then freepace GoTos; rematch until
-   the threshold or the 10-minute budget.
+The rectangle step is coarse.
 
-Everyday cleaning *without* any mapping pass is **out of scope**.
+1. Rotate and shift the polygon into live coordinates.
+2. Build the bounding rectangle.
+3. Inflate it by up to 50 cm. The field is `slack_cm`.
+4. Snap the edges to a grid. The default `snap_cm` is 25 cm.
+
+A clean that runs a few centimetres past the golden zone, up to about 50 cm, is accepted.

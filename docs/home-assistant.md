@@ -1,103 +1,121 @@
 # Home Assistant integration
 
-← [Sequences](sequences.md) · [Docs home](README.md) · [GPU match service](gpu-match-service.md) →
+[Sequences](sequences.md) · [Docs home](README.md) · [GPU match service](gpu-match-service.md)
+
+Who owns match, routing, and storage is in [Architecture](architecture.md).
 
 ## Domain
 
-- Domain id: `robots_second_brain`
-- Config flow: Valetudo host + vacuum entity + credentials
-- Options: confidence thresholds, early-match flag, **GPU URL**, **GPU mode**
-  (`particle` | `grid`)
-
-## Thin integration (hands only)
-
-**Design rule (see root [AGENTS.md](../AGENTS.md)):** brain work lives only in
-`rsb_core` / the Addon or `gpu_match_service/`. This integration owns Valetudo
-HTTP, HA entities, the Lovelace card, and the bridge — not rematch policy,
-routing strategy, or mission logic. **Addon is required** (no `brain_mode`, no
-in-process brain). Setup fails if the Addon is unreachable.
-
-Valetudo stays here via `RobotOpsExecutor` / `AddonClient`
-(`addon_client.py`, `robot_ops_executor.py`).
-
-| Concern | Owner |
-| --- | --- |
-| Golden / rooms / transform / missions | Addon volume + state feed |
-| Match orchestration (incl. F44 throttle) | Addon `match_backend` → GPU |
-| Navigation policy | Addon commands over bridge |
-| Valetudo HTTP | Integration only (executor) |
-| Editor / UI | Card + WS; payload from Addon `GET /v1/editor` |
-
-Matching that can take time is async HTTP: first the GPU job, then
-`POST /v1/compute/match` on the Addon. There is no CPU matcher inside the Home
-Assistant process, and no blocking CUDA call on the event loop. Routing, zone
-planning, golden rollover, coverage and the editor model use the same compute
-API (`route`, `zones`, `golden_rollover`, `coverage`, `coverage_world`,
-`editor`, `nav`, `room_goal`, `snap_floor`, `fusion_view`).
+- Domain id: `robots_second_brain`.
+- Config flow fields: Valetudo host, vacuum entity, user, and password.
+- Options include confidence thresholds, the early-match flag, `gpu_match_url`, and `gpu_match_mode`.
+- `gpu_match_mode` is `particle` or `grid`. The default is `particle`.
 
 ## Lovelace card
 
-`www/robots-second-brain-card.js` (served as a frontend module):
+The file is `www/robots-second-brain-card.js`. Home Assistant serves it as a frontend module.
 
-- Views: Live / Golden / Overlay
-- Room draw / edit / forbidden zones
-- Missions UI (history preview only under the Missions tab)
-- Mission track (F33): at slice start a Valetudo path baseline is armed; live
-  `mission_track_golden_cm` and history `swept_paths` keep only the post-start
-  delta (firmware path reset → whole new trail). Idle / no baseline → empty
-  live mission track. GoTo paint clears on nav cancel and when the baseline is
-  armed.
-- Polls `get_editor` on an interval (`refresh_seconds`, default 5)
+The card has three map views: Live, Golden, and Overlay.
 
-Dashboard helpers (author setup):
+You can draw a room, edit corners, and mark a forbidden zone. The Missions tab shows mission controls. History preview stays on that tab.
+
+At the start of a mission slice the card arms a Valetudo path baseline. `mission_track_golden_cm` and history `swept_paths` keep only the path after that start. If the firmware resets the path, the new trail is the whole path. Idle, or no baseline, means an empty live mission track. GoTo paint clears when you cancel navigation and when a baseline is armed.
+
+The card polls `get_editor` every `refresh_seconds`. The default is 5.
 
 | Entity | Role |
 | --- | --- |
-| `input_boolean.robotssecondbrain_zonen_debug` | Zone debug overlay |
-| `input_boolean.robotssecondbrain_live_matching` | Arm Addon live-matching (F44 throttle decides when) |
+| `input_boolean.robotssecondbrain_zonen_debug` | Zone debug overlay. Set it as `zone_debug_entity` on the card. |
+| `input_boolean.robotssecondbrain_live_matching` | Arms live matching. The addon decides when a rematch runs. |
 
-## WebSocket & services
+## Services
 
-The card talks WebSocket commands under the domain prefix (editor, match,
-rooms, goto, …). Automations can use services such as:
+Automations call these services. Schemas are in `services.yaml` and `strings.json`.
 
-- `robots_second_brain.save_golden_map`
-- `robots_second_brain.match`
-- `robots_second_brain.scan_until_matchable`
-- `robots_second_brain.clean_rooms` / `navigate_to_room`
-- mission CRUD / start / cancel
+| Service | Purpose |
+| --- | --- |
+| `robots_second_brain.save_golden_map` | Save or update the golden map. |
+| `robots_second_brain.revert_golden_map` | Swap back to the previous golden map. |
+| `robots_second_brain.match` | Match the live map and store the transform. |
+| `robots_second_brain.set_rooms` | Replace all rooms. |
+| `robots_second_brain.upsert_room` | Create or change one room. |
+| `robots_second_brain.rename_room` | Rename one room. |
+| `robots_second_brain.remove_room` | Delete one room. |
+| `robots_second_brain.clean_rooms` | Match if needed, build rectangles, run zone cleaning. |
+| `robots_second_brain.navigate_to_room` | GoTo chain to the room on the live map. |
+| `robots_second_brain.navigate_to_point` | GoTo chain to one point. |
+| `robots_second_brain.cancel_navigation` | Cancel navigation or a scan. |
+| `robots_second_brain.return_to_dock` | Drive back to the charger. |
+| `robots_second_brain.pause_action` | Pause navigation, a scan, or cleaning. |
+| `robots_second_brain.resume_action` | Resume a paused action. |
+| `robots_second_brain.scan_until_matchable` | Search run. Up to 2 minutes of cleaning, then free-floor GoTo. Stop at 10 minutes. |
+| `robots_second_brain.start_post_map_workflow` | Start a full clean. |
 
-Exact schemas live in `services.yaml` and `strings.json`.
+`set_zones` does the same work as `set_rooms`. `clean_zones` does the same work as `clean_rooms`.
+
+Room coordinates in service data are centimetres on the golden map.
+
+```yaml
+action: robots_second_brain.upsert_room
+data:
+  name: office
+  label: Office
+  iterations: 1
+  slack_cm: 50
+  polygon:
+    - [1800, 2100]
+    - [2100, 2100]
+    - [2100, 2400]
+    - [1850, 2450]
+```
+
+A rectangle still works.
+
+```yaml
+action: robots_second_brain.upsert_room
+data:
+  name: hall
+  rectangle: [1700, 2000, 2200, 2500]
+```
+
+One post-map automation is four steps.
+
+1. Call `start_post_map_workflow`, or `vacuum.start`.
+2. Wait until the vacuum is `docked`.
+3. Call `match`.
+4. When the match-agreement sensor is high enough, call `clean_rooms`.
+
+## Drive to a room
+
+After a restart the V1 has no map. It cannot drive straight to a room name. Zone cleaning starts only when the robot can already reach the zone.
+
+`navigate_to_room`, and `clean_rooms` with `navigate: true`, do this.
+
+1. A live map and a match must already exist.
+2. The addon searches free floor for a path to the room center. A missing path is a normal failure. The path does not cut through walls.
+3. The path becomes GoTo waypoints about 120 cm apart. On a clear stretch they stay at least 70 cm apart.
+4. The integration sends one point, waits for arrival, then sends the next point.
+5. Zone cleaning starts after the last arrival.
 
 ## Sensors
 
-Per entry, typical entities expose match confidence, `dx` / `dy` / θ, workflow
-state, room count, golden presence / previous-golden flag.
+Each config entry exposes these sensors.
 
-## Match chain
+- Match confidence.
+- Shift X, shift Y, and rotation.
+- Session phase.
+- Room count.
+- Whether a golden map is stored.
+- Whether a previous golden map is stored.
+- When the golden map was updated.
+- A voice status string.
 
-```mermaid
-flowchart TD
-  A[Match requested] --> B{GPU job succeeds?}
-  B -->|yes| E[Use GPU result]
-  B -->|no| F[Log warning]
-  F --> C["Addon /v1/compute/match"]
-  E --> G[Save transform]
-  C --> G
-```
+## What to restart
 
-If the Addon is down, setup already refused to load the integration. A later
-compute call fails in the open instead of running the search locally.
-
-Default mode is **`particle`**. Set options `gpu_match_mode: grid` for the
-older cardinal+fine sweep only.
-
-## Developing the UI vs the matcher
-
-| You change… | Restart needed? |
+| You change | Restart |
 | --- | --- |
-| `gpu_match_service/` algorithm | Deploy service only — **no** HA core restart |
-| `gpu_match_client.py` / coordinator | HA core / integration reload |
-| Card JS | Frontend cache bust / hard reload |
+| `gpu_match_service/` algorithm | The match service only. Do not restart Home Assistant core. |
+| `gpu_match_client.py` or the coordinator | Reload the integration, or restart Home Assistant core. |
+| Card JavaScript | Hard-reload the frontend. |
 
-See [Deployment](deployment.md) and root [AGENTS.md](../AGENTS.md).
+Match failure order is in [Architecture](architecture.md).

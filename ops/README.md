@@ -1,8 +1,5 @@
 # Ops scripts
 
-Author-specific deploy helpers live in `private/` (gitignored) and are not part of
-the public project surface.
+Author-specific deploy helpers live in `private/`. That folder is gitignored. It is not part of the public tree.
 
-Public setup is documented under `docs/` as the logical chain:
-
-Valetudo + Home Assistant ↔ RSB integration ↔ RSB addon ↔ GPU matching service
+Public setup is in [docs/deployment.md](../docs/deployment.md).

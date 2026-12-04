@@ -1,13 +1,7 @@
-# Robots Second Brain Addon
+# Robots Second Brain addon
 
-Supervisor addon that runs the RSB brain (`rsb_core`).
+This Supervisor addon runs the RobotsSecondBrain brain in `rsb_core`. Valetudo credentials stay in the Home Assistant integration.
 
-Install via Home Assistant Supervisor from this repository folder (local addon)
-or your published addon store entry. Set **bridge_token**, **auth_token**, and
-(when `match_backend=remote`) **match_url** before use — defaults are empty on
-purpose.
+Install the folder as a local addon, or from your addon store. Set `bridge_token` and `auth_token` before use. When `match_backend` is `remote`, also set `match_url`. Defaults are empty.
 
-Valetudo credentials stay in the HA integration, not here.
-
-See [DOCS.md](DOCS.md), [../docs/deployment.md](../docs/deployment.md), and
-[../SECURITY.md](../SECURITY.md).
+Options are in [DOCS.md](DOCS.md). Start steps are in [Deployment](../docs/deployment.md). Credential rules are in [Security](../SECURITY.md).

@@ -2,7 +2,7 @@
 
 [Docs home](README.md) · [Architecture](architecture.md)
 
-The two times you run a match are in the [README](../README.md). This page names the objects those steps use.
+This page names the objects the card and the services use. The product list is in the [README](../README.md).
 
 ## The problem
 

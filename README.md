@@ -1,33 +1,21 @@
 # RobotsSecondBrain
 
-RobotsSecondBrain keeps a reference floor plan for a vacuum that forgets its map. The usual robot is a Xiaomi Mi Robot V1.
+RobotsSecondBrain gives a Valetudo vacuum a floor plan, named rooms, and cleaning plans. The usual robot is a Xiaomi Mi Robot V1.
 
-The robot runs Valetudo. Valetudo is firmware on the vacuum. It replaces the vendor cloud app and publishes the current map on your network.
+Valetudo is firmware on the vacuum. It replaces the vendor cloud app and publishes the current map on your network. The original robot firmware does not keep that map, those rooms, or a plan for the next run. RobotsSecondBrain keeps them in Home Assistant.
 
-After a mapping run the home looks the same. The coordinates are not the same. A room you drew yesterday misses today.
+Home Assistant then does the work the robot firmware does not.
 
-This project stores one golden map. It finds the shift and the rotation of the new live map. It sends your rooms in that frame.
-
-Use it in either of these cases.
-
-- The mapping run has finished. Match the maps, store the transform, and send the zones.
-- A full clean is still running. When agreement is high enough, stop the full clean and send the zones. Turn this on in the integration settings.
-
-Everyday cleaning with no mapping run is out of scope.
-
-The Lovelace card draws the rooms and shows the live match. These pictures use the synthetic home in `testdata/synthetic/full_map`. They are not a real dwelling.
+- A reference map. You save one floor plan and draw rooms on it. The next time the robot maps, RobotsSecondBrain finds how the new map shifted and rotated, and moves your rooms with it. You can step back to the previous reference map.
+- Keep-out areas. A room can be marked so the robot does not clean it and does not drive across it.
+- A drive to a named room. After a restart the robot has no map of its own, so it cannot head for "the office". RobotsSecondBrain finds a path on free floor and sends that path as drive-to-point commands. Then it starts the clean.
+- The card. It shows the reference map, the live map, and both on top of each other. You see the robot and the planned route on your reference map.
+- Mission control. A mission is a named list of rooms. You start it, pause it, and resume it. You can put it on a schedule, and you can skip holidays. The card shows which rooms are done.
+- Several robots. Each vacuum is one asset, with its own map match. One mission can split the rooms across those robots.
 
 | Overlay | Reference map | Live map |
 | --- | --- | --- |
 | ![Overlay of the reference map and live walls](docs/images/card-overlay.png) | ![Reference map with rooms](docs/images/card-golden.png) | ![Live map](docs/images/card-live.png) |
-
-On the card you can:
-
-- Save and update the golden map.
-- Draw rooms, move corners, and mark a keep-out.
-- Match the live map and see the robot on the golden map.
-- Drive to a room and clean it.
-- See the planned route on the golden map.
 
 ## Install
 

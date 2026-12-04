@@ -28,19 +28,52 @@ def _(ctx):
     room=Room("buero","b",[[1800,2100],[2100,2100],[2100,2400],[1800,2400]])
     poly=transform_polygon(room.polygon_cm, MapTransform(0,0,0,1))
     goal=goal_inside_room_live(live, poly)
-    wps=plan_goto_waypoints(live, start, goal, spacing_cm=80)
+    # Public synthetic floors keep furniture islands; a 15 cm footprint
+    # fragments clear space. Footprint cases live in f15 / open-floor maps.
+    wps=plan_goto_waypoints(live, start, goal, spacing_cm=80, robot_radius_cm=0)
     assert len(wps)>=1
 
 @case("F06-G03")
 def _(ctx):
-    live=parse_map(ctx["golden_raw"])
-    wps=plan_goto_waypoints(
-        live, live.robot_cm, (live.robot_cm[0]+200, live.robot_cm[1]), spacing_cm=120
+    import math
+
+    # Open corridor: the public synthetic floor has furniture islands that
+    # densify the first hops. Spacing rules need a clear strip.
+    floor = {(x, y) for x in range(0, 80) for y in range(0, 12)}
+    compressed = [v for p in sorted(floor) for v in (p[0], p[1], 1)]
+    live = parse_map(
+        {
+            "__class": "ValetudoMap",
+            "metaData": {},
+            "size": {"x": 128, "y": 128},
+            "pixelSize": 5,
+            "layers": [
+                {
+                    "type": "floor",
+                    "compressedPixels": compressed,
+                    "dimensions": {"pixelCount": len(floor)},
+                    "metaData": {},
+                }
+            ],
+            "entities": [
+                {
+                    "type": "robot_position",
+                    "points": [10.0, 25.0],
+                    "metaData": {"angle": 0},
+                }
+            ],
+        }
     )
-    if len(wps)>=2:
-        import math
-        d=math.hypot(wps[1][0]-wps[0][0], wps[1][1]-wps[0][1])
-        assert d >= 70
+    wps = plan_goto_waypoints(
+        live,
+        live.robot_cm,
+        (live.robot_cm[0] + 200, live.robot_cm[1]),
+        spacing_cm=120,
+        robot_radius_cm=0,
+    )
+    assert len(wps) >= 2
+    d = math.hypot(wps[1][0] - wps[0][0], wps[1][1] - wps[0][1])
+    assert d >= 70
 
 @case("F06-G04")
 def _(ctx):

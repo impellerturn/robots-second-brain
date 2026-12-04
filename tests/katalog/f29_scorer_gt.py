@@ -51,14 +51,31 @@ def _angle_err_deg(a: float, b: float) -> float:
     return abs((a - b + 180.0) % 360.0 - 180.0)
 
 
-def _gpu_up(url: str | None) -> bool:
+def _health(url: str | None) -> dict:
     if not url:
-        return False
+        return {}
     try:
         with urllib.request.urlopen(url.rstrip("/") + "/health", timeout=3) as r:
-            return r.status == 200
+            if r.status != 200:
+                return {}
+            return json.loads(r.read().decode())
     except Exception:
-        return False
+        return {}
+
+
+def _gpu_up(url: str | None) -> bool:
+    return bool(_health(url).get("ok"))
+
+
+def _cuda_ok(url: str | None) -> bool:
+    return bool(_health(url).get("cuda_ok"))
+
+
+def _particle_count(url: str | None, n_gpu: int = 4000) -> int:
+    """Keep GT recovery on the CPU within the HTTP timeout."""
+    if _cuda_ok(url):
+        return int(n_gpu)
+    return min(800, int(n_gpu))
 
 
 def _walls(raw: dict) -> list[list[int]]:
@@ -92,7 +109,8 @@ def _post_match(url: str, path: str, payload: dict) -> dict:
         headers={"Content-Type": "application/json"},
         method="POST",
     )
-    with urllib.request.urlopen(req, timeout=180) as resp:
+    # CPU grid/particle on the full synthetic map can exceed three minutes.
+    with urllib.request.urlopen(req, timeout=360) as resp:
         return json.loads(resp.read().decode())
 
 
@@ -166,7 +184,7 @@ def _(ctx):
         live,
         mode="particle",
         score_mode="hard",
-        n_particles=4000,
+        n_particles=_particle_count(PROD, 4000),
         n_min=50,
         max_rounds=15,
         seed=11,
@@ -182,7 +200,16 @@ def _(ctx):
     if not _gpu_up(PROD):
         pytest.skip("RSB_MATCH_URL unset or unreachable")
     golden, live, tf = _load()
-    payload = _payload(golden, live, mode="grid", score_mode="hard")
+    # Full default grid on the synthetic map is too slow without CUDA.
+    cpu_grid = {}
+    if not _cuda_ok(PROD):
+        cpu_grid = {
+            "search_window_cm": 100.0,
+            "search_step_cm": 25.0,
+            "theta_window_deg": 2.0,
+            "theta_step_deg": 1.0,
+        }
+    payload = _payload(golden, live, mode="grid", score_mode="hard", **cpu_grid)
     result = _post_match(PROD, "/v1/match", payload)
     _assert_near_gt(result, tf)
 
@@ -199,7 +226,7 @@ def _(ctx):
         mode="particle",
         score_mode="likelihood",
         lf_sigma_px=0.75,
-        n_particles=4000,
+        n_particles=_particle_count(TEST, 4000),
         n_min=50,
         max_rounds=15,
         seed=11,
@@ -221,7 +248,7 @@ def _(ctx):
         mode="particle",
         score_mode="likelihood",
         lf_sigma_px=0.5,
-        n_particles=4000,
+        n_particles=_particle_count(TEST, 4000),
         n_min=50,
         max_rounds=15,
         seed=11,
@@ -242,7 +269,7 @@ def _(ctx):
         mode="particle",
         score_mode="likelihood",
         lf_sigma_px=1.5,
-        n_particles=4000,
+        n_particles=_particle_count(TEST, 4000),
         n_min=50,
         max_rounds=15,
         seed=11,

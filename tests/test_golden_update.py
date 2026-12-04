@@ -17,22 +17,10 @@ GOLDEN = fixture_dir("full_map") / "golden_map.json"
 
 
 def _shift_map(raw: dict, dx_px: int, dy_px: int) -> dict:
-    """Shift compressed layer runs and entity cm points (pixelSize 5 → cm = px*5)."""
-    data = copy.deepcopy(raw)
-    ps = int(data.get("pixelSize") or 5)
-    for layer in data.get("layers") or []:
-        cp = layer.get("compressedPixels")
-        if not cp:
-            continue
-        out = []
-        for i in range(0, len(cp), 3):
-            out.extend([cp[i] + dx_px, cp[i + 1] + dy_px, cp[i + 2]])
-        layer["compressedPixels"] = out
-    for entity in data.get("entities") or []:
-        pts = entity.get("points") or []
-        if len(pts) >= 2:
-            entity["points"] = [pts[0] + dx_px * ps, pts[1] + dy_px * ps, *pts[2:]]
-    return data
+    """Shift layer pixels and entity cm points (pixelSize 5 → cm = px*5)."""
+    from tests.conftest import shift_map
+
+    return shift_map(raw, dx_px=dx_px, dy_px=dy_px)
 
 
 def test_transform_room_applies_translation():

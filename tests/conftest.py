@@ -98,16 +98,27 @@ def golden_map(golden_raw):
 
 
 def shift_map(raw: dict, dx_px: int = 0, dy_px: int = 0) -> dict:
+    """Shift layer pixels and entity cm points.
+
+    Synthetic fixtures store ``pixels`` (x,y pairs). Older samples use
+    ``compressedPixels`` (x, y, run). Both must move, or the charger shifts
+    while the walls stay put and match tests chase a false pose.
+    """
     data = copy.deepcopy(raw)
     ps = int(data.get("pixelSize") or 5)
     for layer in data.get("layers") or []:
         cp = layer.get("compressedPixels")
-        if not cp:
-            continue
-        out = []
-        for i in range(0, len(cp), 3):
-            out.extend([cp[i] + dx_px, cp[i + 1] + dy_px, cp[i + 2]])
-        layer["compressedPixels"] = out
+        if cp:
+            out = []
+            for i in range(0, len(cp), 3):
+                out.extend([cp[i] + dx_px, cp[i + 1] + dy_px, cp[i + 2]])
+            layer["compressedPixels"] = out
+        pix = layer.get("pixels")
+        if pix:
+            out = []
+            for i in range(0, len(pix), 2):
+                out.extend([int(pix[i]) + dx_px, int(pix[i + 1]) + dy_px])
+            layer["pixels"] = out
     for entity in data.get("entities") or []:
         pts = entity.get("points") or []
         if len(pts) >= 2:

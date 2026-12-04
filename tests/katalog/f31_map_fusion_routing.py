@@ -212,6 +212,7 @@ def _(ctx):
         goal_golden_cm=goal_g,
         spacing_cm=80,
         forbidden_golden_cm=forbidden_g,
+        robot_radius_cm=0,
     )
     assert strategy == "fused_sections"
     assert golden_wps, "fused golden path must reach toward bedroom"

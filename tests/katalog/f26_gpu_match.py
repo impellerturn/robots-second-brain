@@ -60,27 +60,29 @@ def _box_map(
     walls: list[tuple[int, int]] = []
     if asymmetric:
         # L: long bottom + short upright arm (breaks 90° symmetry).
-        for x in range(0, 25):
+        for x in range(0, 50):
             walls.append((x, 0))
             walls.append((x, 1))
-        for y in range(0, 18):
+        for y in range(0, 36):
             walls.append((0, y))
             walls.append((1, y))
-        for x in range(0, 10):
-            walls.append((x, 17))
+        for x in range(0, 20):
+            walls.append((x, 34))
+            walls.append((x, 35))
     else:
-        for x in range(0, 21):
+        # Side length 40 keeps wall length above the readiness floor (1200 cm).
+        for x in range(0, 41):
             walls.append((x, 0))
-            walls.append((x, 20))
-        for y in range(1, 20):
+            walls.append((x, 40))
+        for y in range(1, 40):
             walls.append((0, y))
+            walls.append((40, y))
+        for x in range(10, 31):
+            walls.append((x, 20))
+        for y in range(10, 31):
             walls.append((20, y))
-        for x in range(5, 16):
-            walls.append((x, 10))
-        for y in range(5, 16):
-            walls.append((10, y))
 
-    cx_cm, cy_cm = 50.0, 50.0
+    cx_cm, cy_cm = 100.0, 100.0
     ps = 5.0
     if theta_deg:
         th = math.radians(theta_deg)
@@ -97,18 +99,30 @@ def _box_map(
         walls = [(x + dx_px, y + dy_px) for x, y in walls]
         charger = [cx_cm + dx_px * ps, cy_cm + dy_px * ps]
 
-    cp: list[int] = []
-    for x, y in sorted(set(walls), key=lambda p: (p[1], p[0])):
-        cp.extend([x, y, 1])
+    wall_set = set(walls)
+    xs = [p[0] for p in wall_set]
+    ys = [p[1] for p in wall_set]
+    floor_pts = [
+        (x, y)
+        for y in range(min(ys), max(ys) + 1)
+        for x in range(min(xs), max(xs) + 1)
+        if (x, y) not in wall_set
+    ]
+
+    def _compress(points: list[tuple[int, int]]) -> list[int]:
+        cp: list[int] = []
+        for x, y in sorted(set(points), key=lambda p: (p[1], p[0])):
+            cp.extend([x, y, 1])
+        return cp
 
     return {
         "__class": "ValetudoMap",
         "metaData": {},
-        "size": {"x": 100, "y": 100},
+        "size": {"x": 200, "y": 200},
         "pixelSize": 5,
         "layers": [
-            {"type": "wall", "compressedPixels": cp},
-            {"type": "floor", "compressedPixels": [10, 10, 1]},
+            {"type": "wall", "compressedPixels": _compress(walls)},
+            {"type": "floor", "compressedPixels": _compress(floor_pts)},
         ],
         "entities": [
             {

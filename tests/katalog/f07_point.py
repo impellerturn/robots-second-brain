@@ -42,7 +42,13 @@ def _(ctx):
 @case("F07-G06")
 def _(ctx):
     live=parse_map(ctx["golden_raw"])
-    wps=plan_goto_waypoints(live, live.robot_cm, (live.robot_cm[0]+150, live.robot_cm[1]), spacing_cm=80)
+    wps=plan_goto_waypoints(
+        live,
+        live.robot_cm,
+        (live.robot_cm[0]+150, live.robot_cm[1]),
+        spacing_cm=80,
+        robot_radius_cm=0,
+    )
     assert len(wps)>=1
 
 @case("F07-G07")

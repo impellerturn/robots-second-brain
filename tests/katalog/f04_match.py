@@ -34,18 +34,27 @@ def _rotate_map_around_charger(raw: dict, theta_deg: float) -> dict:
         return cx + cos_t * dx - sin_t * dy, cy + sin_t * dx + cos_t * dy
 
     for layer in data.get("layers") or []:
-        cp = layer.get("compressedPixels")
-        if not cp:
+        # Expand either storage form, rotate, then write compressed runs.
+        # Synthetic fixtures use ``pixels``; older samples use ``compressedPixels``.
+        src: list[tuple[int, int]] = []
+        cp = layer.get("compressedPixels") or []
+        if cp:
+            for i in range(0, len(cp), 3):
+                x0, y0, run = int(cp[i]), int(cp[i + 1]), int(cp[i + 2])
+                for k in range(run):
+                    src.append((x0 + k, y0))
+        pix = layer.get("pixels") or []
+        if pix:
+            for i in range(0, len(pix), 2):
+                src.append((int(pix[i]), int(pix[i + 1])))
+        if not src:
             continue
-        # Expand to pixels, rotate, re-run-length compress per row runs loosely.
         pixels: list[tuple[int, int]] = []
-        for i in range(0, len(cp), 3):
-            x0, y0, run = int(cp[i]), int(cp[i + 1]), int(cp[i + 2])
-            for k in range(run):
-                x_cm = (x0 + k) * ps
-                y_cm = y0 * ps
-                rx, ry = rot_cm(x_cm, y_cm)
-                pixels.append((int(round(rx / ps)), int(round(ry / ps))))
+        for x0, y0 in src:
+            x_cm = x0 * ps
+            y_cm = y0 * ps
+            rx, ry = rot_cm(x_cm, y_cm)
+            pixels.append((int(round(rx / ps)), int(round(ry / ps))))
         pixels = sorted(set(pixels), key=lambda p: (p[1], p[0]))
         out: list[int] = []
         i = 0
@@ -61,6 +70,7 @@ def _rotate_map_around_charger(raw: dict, theta_deg: float) -> dict:
             out.extend([x, y, run])
             i += run
         layer["compressedPixels"] = out
+        layer["pixels"] = [v for p in pixels for v in p]
 
     for entity in data.get("entities") or []:
         pts = entity.get("points") or []

@@ -542,6 +542,48 @@ def _(ctx):
         with pytest.raises(asyncio.CancelledError):
             await task
         assert nav.progress.status == "cancelled"
+        sent = len(api.goto_calls)
+
+        # The carrot loop is its own task. Cancelling only the waiter used to
+        # leave that loop alive, so the next idle poll sent another GoTo.
+        api2 = FakeValetudoApi(_floor_map(floor, robot_px=(2, 10)))
+        api2.robot_cm = (10.0, 50.0)
+        api2.state_value = "idle"
+
+        async def _goto2(x, y):
+            api2.goto_calls.append((x, y))
+            api2.state_value = "idle"
+
+        api2.goto = _goto2  # type: ignore[method-assign]
+        nav2 = NavigationController(
+            api2,
+            arrival_cm=40,
+            poll_seconds=0.01,
+            waypoint_timeout=2,
+            goto_settle_seconds=0,
+            goto_min_interval_s=0,
+            enable_reroute=False,
+            robot_radius_cm=0,
+        )
+
+        async def _orphan():
+            outer = asyncio.create_task(
+                nav2.run_waypoints(
+                    [(10.0, 50.0), (180.0, 50.0)], goal_cm=(180.0, 50.0)
+                )
+            )
+            for _ in range(50):
+                if api2.goto_calls:
+                    break
+                await asyncio.sleep(0.01)
+            outer.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await outer
+            await asyncio.sleep(0.05)
+            assert len(api2.goto_calls) == 1
+
+        await _orphan()
+        assert sent >= 1
 
     asyncio.run(_run())
 

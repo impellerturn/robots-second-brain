@@ -959,7 +959,7 @@ Die Integration plant den Wunschpfad weiter selbst, steuert den Roboter aber mit
 12. **F17-S12** Konstante `DEFAULT_ROLLING_MIN_LEAD_CM == 200`.
 13. **F17-S13** Einpunkt-Pfad hat Arc-Length 0.
 14. **F17-S14** Zweites `run_waypoints` parallel → already running.
-15. **F17-S15** Cancel während Rolling → cancelled + Stop.
+15. **F17-S15** Cancel während Rolling → cancelled + Stop. Wird der wartende Auftrag abgebrochen, stirbt auch die Carrot-Schleife und schickt danach kein weiteres GoTo.
 16. **F17-S16** Footprint kann Frontier früher beenden als Radius 0.
 17. **F17-S17** Negative Distanz bei `point_at_arc_length` → Startpunkt.
 18. **F17-S18** Robot-Status `stuck` → failed.
@@ -1733,7 +1733,7 @@ Die Card gliedert sich in drei Hauptbereiche (Karte → Räume → Missionen). S
 2. **F34-G02** Haupt-Tabs „Karte“, „Räume“, „Missionen“; Default-Tab ist Karte; aktiver Tab ist orange (`is-active`), die anderen blau und anklickbar.
 3. **F34-G03** Reiter Karte: GoTo, Raumauswahl-Aktionen (Anfahren / Anfahren+Putzen), Abbrechen und Pausieren.
 4. **F34-G04** Button „Aktuelle Aktion abbrechen“ ist klickbar hervorgehoben (blau / UX-Schema), nicht ausgegraut solange eine Aktion läuft oder Abbruch möglich ist.
-5. **F34-G05** „Aktuelle Aktion pausieren“ setzt `action_paused`; Button wechselt zu „Aktuelle Aktion fortsetzen“; Resume hebt Pause auf.
+5. **F34-G05** „Aktuelle Aktion pausieren“ setzt `action_paused`; Button wechselt zu „Aktuelle Aktion fortsetzen“; Resume hebt Pause auf. Die Mission bleibt in der Pause stehen und startet keinen nächsten Raum und keine nächste Zone.
 6. **F34-G06** Reiter Räume: Zeichnen/Edit, Golden speichern/zurücksetzen; Verbotszone-Haken ändert nur Draft bis „Raum speichern“.
 7. **F34-G07** Reiter Missionen: Pläne anlegen/ändern/löschen; Historie-Klick setzt Preview, Tab bleibt „Missionen“.
 8. **F34-G08** Historie-Spur nur im Reiter **Missionen** (Auto-Last-Lauf beim Öffnen des Reiters). Unter **Karte**/Live/Referenzkarte/Overlay keine Historie-Spur und kein Historie-Caption; Live darf nur die aktuelle `mission_track_golden_cm` zeigen. Auto-Historie ersetzt die Basiskarte nicht durch `fusion_view`.
@@ -1749,7 +1749,7 @@ Die Card gliedert sich in drei Hauptbereiche (Karte → Räume → Missionen). S
 5. **F34-S05** Pause während Navigation: Nav-Loop behandelt Valetudo-`paused` nicht als Ankunft.
 6. **F34-S06** Pause während Zonenreinigung: Wait-Loop endet nicht bei `paused`.
 7. **F34-S07** Resume ohne vorherige Pause → No-Op / idle.
-8. **F34-S08** Abbrechen während Pause beendet Aktion und löscht Pause-Flag.
+8. **F34-S08** Abbrechen während Pause beendet Aktion, löscht Pause-Flag und bricht die laufende Mission ab (kein nächster Raum).
 9. **F34-S09** Verbotszone anhaken ohne Speichern → Storage unverändert; Silent-Refresh hält Draft.
 10. **F34-S10** „Änderungen verwerfen“ setzt Forbidden-Draft zurück.
 11. **F34-S11** Historie-Klick springt nicht auf Tab Karte.

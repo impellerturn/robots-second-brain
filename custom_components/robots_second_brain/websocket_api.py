@@ -302,7 +302,7 @@ async def ws_navigate(
 ) -> None:
     try:
         coordinator = _coordinator(hass, msg.get("entry_id"))
-        await coordinator.async_navigate_to_room(msg["room"])
+        await coordinator.async_navigate_to_room(msg["room"], user_command=True)
         payload = await coordinator.async_editor_payload(fetch_live=True)
     except (HomeAssistantError, ValetudoApiError) as err:
         connection.send_error(msg["id"], "navigate_error", str(err))

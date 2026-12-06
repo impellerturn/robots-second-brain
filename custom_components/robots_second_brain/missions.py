@@ -550,17 +550,16 @@ class MissionManager:
         del self.missions[mission_id]
         await self.async_save()
 
-    async def async_cancel_mission(self, mission_id: str) -> Mission:
-        mission = self.missions.get(mission_id)
-        if not mission:
-            raise ValueError(f"unknown mission {mission_id}")
-        task = self._run_tasks.get(mission_id)
-        if task and not task.done():
+    def settle_cancelled_mission(self, mission: Mission) -> None:
+        """Mark a running mission cancelled and stop its runner.
+
+        Does not talk to the robot. The caller stops motion, otherwise this
+        and ``async_cancel_navigation`` would call each other.
+        """
+        task = self._run_tasks.get(mission.id)
+        current = asyncio.current_task()
+        if task and not task.done() and task is not current:
             task.cancel()
-        for entry_id, _rooms in _assignment_pairs(mission.assignment):
-            coord = asset_coordinators(self.hass).get(entry_id)
-            if coord:
-                await coord.async_cancel_navigation()
         if mission.last_run_id:
             run = self.get_run(mission.last_run_id)
             if run and run.status == "running":
@@ -575,8 +574,25 @@ class MissionManager:
                 pass
             self.active_run_fsm = None
         self._clear_path_baselines()
-        mission.status = "scheduled" if mission.schedule else "idle"
         mission.assignment = None
+        if mission.schedule:
+            mission.status = "scheduled"
+        else:
+            mission.status = "idle"
+            self.missions.pop(mission.id, None)
+
+    async def async_cancel_mission(self, mission_id: str) -> Mission:
+        mission = self.missions.get(mission_id)
+        if not mission:
+            raise ValueError(f"unknown mission {mission_id}")
+        pairs = _assignment_pairs(mission.assignment)
+        if not pairs and mission.primary_entry_id:
+            pairs = [(mission.primary_entry_id, [])]
+        self.settle_cancelled_mission(mission)
+        for entry_id, _rooms in pairs:
+            coord = asset_coordinators(self.hass).get(entry_id)
+            if coord:
+                await coord.async_cancel_navigation(from_mission=True)
         await self.async_save()
         return mission
 
@@ -678,6 +694,18 @@ class MissionManager:
             _LOGGER.warning("Mission FSM start failed: %s", err)
             self.active_run_fsm = None
         await self.async_save()
+
+        for coord in assets.values():
+            # A new mission is a new user command. Drop a previous cancel/pause
+            # so this run may drive; a later cancel sets the latch again.
+            if hasattr(coord, "_user_stop"):
+                coord._user_stop = False
+            if hasattr(coord, "_action_paused"):
+                coord._action_paused = False
+            nav = getattr(coord, "navigation", None)
+            release = getattr(nav, "release_motion", None)
+            if callable(release):
+                release()
 
         task = self.hass.async_create_task(
             self._async_execute_run(mission.id, run.run_id),
@@ -1119,6 +1147,13 @@ class MissionManager:
         queue: list[str] = list(room_ids)
         idx = 0
         while idx < len(queue):
+            # Pause holds the whole mission, not only the current GoTo.
+            # Cancel ends the run instead of stepping to the next room.
+            wait_paused = getattr(coord, "async_wait_if_user_paused", None)
+            if callable(wait_paused):
+                await wait_paused()
+            if getattr(coord, "_user_stop", False):
+                raise asyncio.CancelledError
             room_id = queue[idx]
             is_last = idx == len(queue) - 1
             idx += 1
@@ -1236,6 +1271,8 @@ class MissionManager:
                     DEFAULT_ROOM_CENTER_ARRIVAL_CM,
                 )
             elif room_goal is not None:
+                if callable(wait_paused):
+                    await wait_paused()
                 try:
                     await coord.async_navigate_to_room(
                         room_id,
@@ -1350,6 +1387,10 @@ class MissionManager:
             dock_held = bool(rooms_left_after or gap_remains)
 
             if live_rects:
+                if callable(wait_paused):
+                    await wait_paused()
+                if getattr(coord, "_user_stop", False):
+                    raise asyncio.CancelledError
                 if coverage is not None:
                     await self._coverage_act(
                         coord, coverage, "arm_zone", rects=live_rects

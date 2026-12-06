@@ -179,6 +179,9 @@ class MapMatcherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # Valetudo ``paused`` as arrival / zone-done.
         self._action_paused: bool = False
         self.navigation.pause_gate = lambda: self._action_paused
+        # User pressed „Aktuelle Aktion abbrechen“. Stays set until the next
+        # explicit user command so a mission/clean loop cannot start the next leg.
+        self._user_stop: bool = False
 
     @staticmethod
     def _map_nonce(raw: dict[str, Any] | None) -> str | None:
@@ -915,7 +918,7 @@ class MapMatcherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             except asyncio.CancelledError:
                 pass
         self._nav_task = None
-        await self.navigation.cancel()
+        await self.navigation.cancel(hold=False)
         if not clear_motion:
             return
         await clear_robot_motion(
@@ -951,7 +954,48 @@ class MapMatcherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if event in {"fail", "cancelled_done", "clear_error"}:
             self._action_paused = False
 
-    async def async_cancel_navigation(self) -> None:
+    def _abort_missions_for_this_asset(self) -> None:
+        """Cancel mission runners for this vacuum without waiting on them.
+
+        Waiting would deadlock when cancel is invoked from inside the mission
+        task itself. The stop flag blocks any command the runner still reaches.
+        """
+        from .const import DATA_MISSIONS
+
+        manager = self.hass.data.get(DATA_MISSIONS) if self.hass else None
+        if manager is None or not hasattr(manager, "settle_cancelled_mission"):
+            return
+        entry_id = self.entry.entry_id
+        missions = list(getattr(manager, "missions", {}).values())
+        for mission in missions:
+            if getattr(mission, "status", None) != "running":
+                continue
+            involved = getattr(mission, "primary_entry_id", None) == entry_id
+            if not involved:
+                for item in getattr(mission, "assignment", None) or []:
+                    if str(item.get("asset_entry_id") or "") == entry_id:
+                        involved = True
+                        break
+            if involved:
+                manager.settle_cancelled_mission(mission)
+
+    async def async_wait_if_user_paused(self) -> None:
+        """Hold the mission/clean runner while the user pause is set.
+
+        Cancel during that pause ends the wait by cancelling the runner.
+        """
+        while self._action_paused and not self._user_stop:
+            await asyncio.sleep(0.25)
+        if self._user_stop:
+            raise asyncio.CancelledError
+
+    async def async_cancel_navigation(self, *, from_mission: bool = False) -> None:
+        # Latch first, before any await, so an in-flight loop cannot send the
+        # next GoTo or zone while we are still stopping the previous one.
+        self._user_stop = True
+        self.navigation.hold_motion()
+        if not from_mission:
+            self._abort_missions_for_this_asset()
         self._session_apply("cancel")
         # Immediate stop + cancel GoTo loop (navigation.cancel stops first).
         await self._async_stop_navigation_only()
@@ -984,6 +1028,8 @@ class MapMatcherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     async def async_return_to_dock(self) -> None:
         """Lead the robot around the dock until Valetudo sees it (F38).
 
+        This is a new user command, so a previous cancel latch is cleared.
+
         1. Resolve dock pose (live charger, else golden via match).
         2. If live charger already within 2 m → native ``home``.
         3. Else visit up to four free-space points 40 cm around the dock
@@ -992,6 +1038,9 @@ class MapMatcherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         4. If all search points are done and still no live dock → session fail
            (no further wandering, no blind ``home``).
         """
+        self._user_stop = False
+        self._action_paused = False
+        self.navigation.release_motion()
         self.push_ops_hold()
         try:
             await self._async_return_to_dock_inner()
@@ -1566,6 +1615,10 @@ class MapMatcherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if frame_norm not in {"golden", "live"}:
             raise ValetudoApiError("frame must be 'golden' or 'live'")
 
+        # New click-GoTo. Freeze the old loop first, then drop the cancel latch
+        # only after that loop is gone (see inner).
+        self._user_stop = False
+        self.navigation.hold_motion()
         self.push_ops_hold()
         try:
             return await self._async_navigate_to_point_inner(x_cm=x, y_cm=y, frame_norm=frame_norm)
@@ -1583,6 +1636,10 @@ class MapMatcherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # Serialize retarget: cancel previous chain + Valetudo target, then plan.
         async with self._nav_start_lock:
             await self._async_stop_navigation_only()
+            if self._user_stop:
+                raise asyncio.CancelledError
+            self._action_paused = False
+            self.navigation.release_motion()
             transform = await self._ensure_match()
 
             live_raw = await self._api.get_map()
@@ -1685,6 +1742,8 @@ class MapMatcherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 forbidden_live_cm=forbidden_live,
                 forbidden_golden_cm=forbidden_golden,
             )
+            if self._user_stop or self.navigation.motion_held:
+                raise asyncio.CancelledError
             self._nav_task = asyncio.create_task(_run())
             return self.last_nav_path_cm
 
@@ -1697,6 +1756,7 @@ class MapMatcherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         session_intent: str = "nav_only",
         accept_near_points: list[tuple[float, float] | list[float]] | None = None,
         accept_near_cm: float | None = None,
+        user_command: bool = False,
     ) -> list[list[float]]:
         """Lead the robot to a room with sequential GoTo waypoints on the live map.
 
@@ -1712,6 +1772,12 @@ class MapMatcherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         room = rooms[0]
         if getattr(room, "forbidden", False):
             raise ValetudoApiError(f"Room {room.name} is a forbidden zone")
+        if user_command:
+            self._user_stop = False
+            self._action_paused = False
+            self.navigation.hold_motion()
+        elif self._user_stop:
+            raise asyncio.CancelledError
         self.push_ops_hold()
         try:
             return await self._async_navigate_to_room_inner(
@@ -1721,6 +1787,7 @@ class MapMatcherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 session_intent=session_intent,
                 accept_near_points=accept_near_points,
                 accept_near_cm=accept_near_cm,
+                user_command=user_command,
             )
         finally:
             self.pop_ops_hold()
@@ -1734,8 +1801,16 @@ class MapMatcherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         session_intent: str = "nav_only",
         accept_near_points: list[tuple[float, float] | list[float]] | None = None,
         accept_near_cm: float | None = None,
+        user_command: bool = False,
     ) -> list[list[float]]:
+        if self._user_stop and not user_command:
+            raise asyncio.CancelledError
         await self._async_stop_navigation_only()
+        if self._user_stop:
+            raise asyncio.CancelledError
+        if user_command:
+            self._action_paused = False
+            self.navigation.release_motion()
         if ensure_match:
             transform = await self._ensure_match()
         else:
@@ -1940,6 +2015,9 @@ class MapMatcherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if not self.rooms and not names:
             raise ValetudoApiError("No rooms configured.")
         do_nav = DEFAULT_NAVIGATE_BEFORE_CLEAN if navigate is None else navigate
+        self._user_stop = False
+        self._action_paused = False
+        self.navigation.release_motion()
         self.push_ops_hold()
         try:
             transform = await self._ensure_match()
@@ -1955,6 +2033,7 @@ class MapMatcherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             from .missions import sample_room_live_zones
 
             for room_i, room in enumerate(rooms):
+                await self.async_wait_if_user_paused()
                 transform = self.transform or transform
                 sampled = await sample_room_live_zones(
                     room.polygon_cm,
@@ -2043,6 +2122,8 @@ class MapMatcherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         (later batches or ``more_work_pending``), dock return is stopped
         (F08-G07). Mid-batch we never ``stop`` or re-send points (F08-G08).
         """
+        if self._user_stop:
+            raise asyncio.CancelledError
         if not rect_live_cm:
             raise ValetudoApiError("async_run_zone needs at least one rectangle")
         # Single [x1,y1,x2,y2] vs list of rects.
@@ -2058,6 +2139,7 @@ class MapMatcherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             raise ValetudoApiError("async_run_zone: no valid 4-value rectangles")
 
         for batch_i, batch in enumerate(batches):
+            await self.async_wait_if_user_paused()
             more = more_work_pending or batch_i < len(batches) - 1
             await self._async_ensure_robot_idle(timeout=45.0)
             _LOGGER.info(
@@ -2125,7 +2207,11 @@ class MapMatcherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         If the robot is already in onboard zone cleaning, we wait for success or
         error without sending ``stop`` or new zone points (F08-G08).
         """
+        await self.async_wait_if_user_paused()
         value, flag = robot_status_from_state(await self._api.get_state())
+        if self._action_paused:
+            await self.async_wait_if_user_paused()
+            value, flag = robot_status_from_state(await self._api.get_state())
         if value in {"idle", "docked"}:
             # Already at dock from a previous auto-return: stop is a no-op; next
             # zone / nav starts from here. Caller decides whether that is ok.
@@ -2157,6 +2243,9 @@ class MapMatcherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 _LOGGER.debug("stop before zone/idle wait failed", exc_info=True)
         deadline = asyncio.get_running_loop().time() + timeout
         while asyncio.get_running_loop().time() < deadline:
+            if self._action_paused or self._user_stop:
+                await self.async_wait_if_user_paused()
+                continue
             value, flag = robot_status_from_state(await self._api.get_state())
             if value in {"idle", "docked", "error"}:
                 return
@@ -2198,6 +2287,8 @@ class MapMatcherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # Give zone clean a moment to leave idle
         await asyncio.sleep(3)
         while asyncio.get_running_loop().time() < deadline:
+            if self._user_stop:
+                raise asyncio.CancelledError
             if self._action_paused:
                 saw_active = True
                 await asyncio.sleep(1)

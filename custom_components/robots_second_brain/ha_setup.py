@@ -259,7 +259,9 @@ def _async_register_services(hass: HomeAssistant) -> None:
     async def _handle_navigate(call: ServiceCall) -> None:
         coordinator = _get_coordinator(hass, call.data.get("config_entry_id"))
         try:
-            await coordinator.async_navigate_to_room(call.data["room"])
+            await coordinator.async_navigate_to_room(
+                call.data["room"], user_command=True
+            )
         except ValetudoApiError as err:
             raise HomeAssistantError(str(err)) from err
 

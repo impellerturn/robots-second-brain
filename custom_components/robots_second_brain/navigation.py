@@ -218,6 +218,8 @@ class NavigationController:
         # Transform baked into the active route; rematch updates planning_* (F39).
         self._route_transform: MapTransform | None = None
         self._task: asyncio.Task | None = None
+        # User cancel: refuse every further GoTo until a new user command releases it.
+        self._motion_hold: bool = False
         self._last_goto_at: float | None = None
         # Sync entry is the addon function (tests). Live HA sets the HTTP client.
         self._brain: Callable[[str, dict[str, Any]], dict[str, Any]] | None = None
@@ -230,6 +232,18 @@ class NavigationController:
         self.progress = NavigationProgress(status="idle")
         # Optional gate from coordinator: True while user paused the action (F34).
         self.pause_gate: Callable[[], bool] | None = None
+
+    def hold_motion(self) -> None:
+        """Block new GoTo commands until ``release_motion`` (user cancel)."""
+        self._motion_hold = True
+
+    def release_motion(self) -> None:
+        """Allow GoTo again after an explicit new user command."""
+        self._motion_hold = False
+
+    @property
+    def motion_held(self) -> bool:
+        return self._motion_hold
 
     def clear_sticky_blocks(self) -> None:
         """Drop run-local sticky cells (new user GoTo/Dock/mission leg)."""
@@ -441,17 +455,22 @@ class NavigationController:
     def busy(self) -> bool:
         return self._task is not None and not self._task.done()
 
-    async def cancel(self) -> None:
+    async def cancel(self, *, hold: bool = False) -> None:
         # Stop first so Valetudo drops the last GoTo target immediately (F39),
         # then cancel the rolling loop so it cannot issue another GoTo.
+        # ``hold`` is the user-cancel latch: retarget must not set it, or the
+        # replacement route could not send its first GoTo.
+        if hold:
+            self._motion_hold = True
         try:
             await self._api.basic_control("stop")
         except ValetudoApiError:
             _LOGGER.debug("immediate stop on cancel failed", exc_info=True)
-        if self._task and not self._task.done():
-            self._task.cancel()
+        task = self._task
+        if task is not None and not task.done():
+            task.cancel()
             try:
-                await self._task
+                await task
             except asyncio.CancelledError:
                 pass
         self.progress = NavigationProgress(
@@ -465,11 +484,15 @@ class NavigationController:
             _LOGGER.debug("stop after cancel failed", exc_info=True)
 
     async def _rate_limited_goto(self, x: float, y: float) -> None:
+        if self._motion_hold:
+            raise asyncio.CancelledError
         now = asyncio.get_running_loop().time()
         if self._last_goto_at is not None and self.goto_min_interval_s > 0:
             wait = self.goto_min_interval_s - (now - self._last_goto_at)
             if wait > 0:
                 await asyncio.sleep(wait)
+        if self._motion_hold:
+            raise asyncio.CancelledError
         await self._api.goto(x, y)
         self._last_goto_at = asyncio.get_running_loop().time()
 
@@ -1414,9 +1437,14 @@ class NavigationController:
 
                 await asyncio.sleep(self.poll_seconds)
 
-        self._task = asyncio.create_task(_body())
+        body = asyncio.create_task(_body())
+        self._task = body
         try:
-            await self._task
+            await body
+        except asyncio.CancelledError:
+            # The waiter (click-GoTo task or mission) was cancelled. The body
+            # is a separate task and would otherwise keep issuing GoTos.
+            raise
         except Exception:
             if self.progress.status not in {"cancelled", "arrived"}:
                 self.progress.status = "failed"
@@ -1426,7 +1454,16 @@ class NavigationController:
                 _LOGGER.debug("stop after nav failure failed", exc_info=True)
             raise
         finally:
-            self._task = None
+            if not body.done():
+                body.cancel()
+                try:
+                    await body
+                except asyncio.CancelledError:
+                    pass
+                except Exception:
+                    _LOGGER.debug("nav body ended during cancel", exc_info=True)
+            if self._task is body:
+                self._task = None
             # Sticky is run-local only — never persist across runs (F46-S07).
             self.clear_sticky_blocks()
 

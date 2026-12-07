@@ -48,6 +48,7 @@ Beispiel: `F06-G01` = Feature 06 Zone Anfahren, erster Gut-Fall.
 | F44 | Live-Match-Throttle / Warm-Start (X/Y/Z-Gate, Eliten, Early-Stop; Addon-Hirn) |
 | F45 | Dynamische Zonenabdeckung (Fusionskarte, raumweiser Planer, Abschlussprüfung) |
 | F46 | Golden-Backbone + Live-Tür-Probe (Approach/Push, Sticky, kein Plan↔Fail-Loop) |
+| F47 | Session-Integrität nach manuellem Tragen (Dock/Pose-Check → Transform leeren → F11) |
 
 Kurzbeschreibung der Implementierung: siehe Abschnitte unten und README der Integration.
 
@@ -2419,6 +2420,61 @@ F46-G01…G10 / S01…S25 ← tests/katalog/f46_golden_probe.py
 
 ---
 
+## F47 — Session-Integrität nach manuellem Tragen
+
+Wenn der Roboter getragen wurde (z. B. Schlafzimmer → Dock) und Valetudo die alte Live-Session behält, kann RSB eine **hohe** Match-Confidence wiederverwenden, obwohl Pose/Dock nicht mehr stimmen. GoTo-Ziele landen dann außerhalb der Wohnung.
+
+Vor dem Fahren (Mission/`ensure_match(scan_if_needed=True)`): Integrity prüfen, bei Fail Transform+Nonce verwerfen und **bestehendes F11** (`async_scan_until_matchable`) nutzen — keine eigene Wipe-Warteschleife. Normale Nav-Fehler (Tür/Hindernis) triggern F47 **nicht**.
+
+### Gut-Fälle (10)
+
+1. **F47-G01** Docked + Roboter nahe Live-Charger + Transform mappt Live-Charger nahe Golden-Charger → Integrity ok.
+2. **F47-G02** Forced-Rematch am Slice-Start liefert Confidence ≥ Schwellwert und Integrity ok → kein F11.
+3. **F47-G03** Docked, Pose ≥80 cm vom Live-Charger → `docked_pose_away_from_charger`.
+4. **F47-G04** Transform mappt Live-Charger ≥150 cm vom Golden-Charger → `dock_transform_disagree`.
+5. **F47-G05** Integrity-Fail → Transform und matched_live_nonce werden geleert (Persistenz-Contract).
+6. **F47-G06** Integrity-Fail mit `scan_if_needed=True` → Einstieg in bestehendes F11 (`async_scan_until_matchable` / Scan-Progress), nicht eine neue Wipe-API.
+7. **F47-G07** Fehlender Live- oder Golden-Charger: Regeln 1/2 feuern nicht (kein False-Positive); nur Forced-Rematch zählt.
+8. **F47-G08** Status nicht docked/charging → Regel 1 greift nicht, auch wenn Pose weit vom Charger.
+9. **F47-G09** Compute-Op `session_integrity` liefert `ok`/`reason` als Contract.
+10. **F47-G10** Nach erfolgreichem F11 ist die gespeicherte Transform die Scan-Match-Transform (≥ Schwellwert).
+
+### Schlecht-Fälle (25)
+
+1. **F47-S01** Negativer Dock-Away-Schwellwert → ValueError.
+2. **F47-S02** Negativer Transform-Disagree-Schwellwert → ValueError.
+3. **F47-S03** Integrity ohne Transform → nicht `dock_transform_disagree` (fehlende Transform ist anderer Pfad).
+4. **F47-S04** Integrity ohne Roboterpose → Regel 1 nicht als Away feuern.
+5. **F47-S05** Genau 80 cm Docked-Abstand → Away (inkl. Gleichheit).
+6. **F47-S06** Genau 150 cm Charger-Disagree → Disagree (inkl. Gleichheit).
+7. **F47-S07** 79 cm Docked-Abstand → ok für Regel 1.
+8. **F47-S08** 149 cm Charger-Disagree → ok für Regel 2.
+9. **F47-S09** Mehrere Live-Charger: nächster zählt für Regel 1.
+10. **F47-S10** Weak Forced-Rematch (`confidence` &lt; Schwellwert) → Recovery wie Integrity-Fail (F11-Einstieg).
+11. **F47-S11** `scan_if_needed=False` + cached gute Confidence → kein Zwangs-F11 allein wegen F47 (Anfahren ohne Scan bleibt leichtgewichtig).
+12. **F47-S12** Nav-Timeout allein → kein F47-Scan (Policy).
+13. **F47-S13** F46 Probe-Fail allein → kein F47-Scan (Policy).
+14. **F47-S14** Cancel während F11 nach Integrity-Fail → cancelled, Stop (F11-Verhalten).
+15. **F47-S15** F11-Timeout nach Integrity-Fail → fail, alte Transform bleibt leer/nicht wiederhergestellt.
+16. **F47-S16** Unbekannter Robot-Status-String → Regel 1 nicht docked.
+17. **F47-S17** Identity-Transform + gleiche Charger-Position → ok.
+18. **F47-S18** Charging-Flag zählt wie docked für Regel 1.
+19. **F47-S19** Compute ohne Live-Map → bad_request/ComputeError.
+20. **F47-S20** Compute ohne Golden bei Transform-Check → Regel 2 übersprungen, kein Crash.
+21. **F47-S21** Parallel zweites ensure_match während F11 → serialisiert/abgelehnt wie F11.
+22. **F47-S22** Konstanten `DEFAULT_SESSION_DOCKED_AWAY_CM==80`, `DEFAULT_SESSION_DOCK_DISAGREE_CM==150`.
+23. **F47-S23** Reason-Strings stabil: `docked_pose_away_from_charger`, `dock_transform_disagree`, `weak_after_forced_rematch`.
+24. **F47-S24** Integrity ok ersetzt keine niedrige Confidence (Rematch-Ergebnis bleibt maßgeblich).
+25. **F47-S25** Katalog 10+25 und Abdeckung verknüpft.
+
+### Abdeckung
+
+```text
+F47-G01…G10 / S01…S25 ← tests/katalog/f47_session_integrity.py
+```
+
+---
+
 ## Zählung (Soll)
 
 | Feature | Gut | Schlecht | Summe |
@@ -2466,7 +2522,8 @@ F46-G01…G10 / S01…S25 ← tests/katalog/f46_golden_probe.py
 | F44 Live-Match-Throttle | 10 | 25 | 35 |
 | F45 Zonenabdeckung | 10 | 25 | 35 |
 | F46 Golden-Probe / Sticky | 10 | 25 | 35 |
-| **Gesamt** | **430** | **1075** | **1505** |
+| F47 Session-Integrität / F11-Einstieg | 10 | 25 | 35 |
+| **Gesamt** | **440** | **1100** | **1540** |
 
 ---
 

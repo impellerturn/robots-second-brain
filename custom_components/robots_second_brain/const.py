@@ -160,3 +160,6 @@ DEFAULT_PROBE_PUSH_TIMEOUT_S = 60.0
 # After a push GoTo, wait at least this long before treating idle/paused as
 # onboard "can't reach" (V1 often sits paused for a few seconds before moving).
 DEFAULT_PROBE_ONBOARD_SETTLE_S = 15.0
+# F47: session integrity after a manual relocate (carried while map stayed).
+DEFAULT_SESSION_DOCKED_AWAY_CM = 80.0
+DEFAULT_SESSION_DOCK_DISAGREE_CM = 150.0

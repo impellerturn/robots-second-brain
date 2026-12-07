@@ -98,10 +98,11 @@ def _(ctx):
 @case("F39-G07")
 def _(ctx):
     text = NAV_SRC.read_text(encoding="utf-8")
-    # Stop must appear before task.cancel in cancel().
-    cancel_block = text.split("async def cancel(self)")[1].split("async def _rate_limited")[0]
+    # Stop must appear before the rolling-loop cancel in cancel().
+    # Signature may include kwargs (e.g. hold=); local ``task = self._task``.
+    cancel_block = text.split("async def cancel(")[1].split("async def _rate_limited")[0]
     stop_pos = cancel_block.find('basic_control("stop")')
-    task_pos = cancel_block.find("self._task.cancel()")
+    task_pos = cancel_block.find("task.cancel()")
     assert stop_pos >= 0 and task_pos >= 0
     assert stop_pos < task_pos
 

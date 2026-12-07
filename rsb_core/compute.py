@@ -33,6 +33,7 @@ from rsb_core.brain.pathfinding import (
     select_rolling_carrot,
     snap_point_to_floor_cm,
 )
+from rsb_core.brain.session_integrity import check_session_integrity
 from rsb_core.brain.transform import MapTransform
 from rsb_core.brain.zone_optimizer import (
     neighbor_polygons_for_room,
@@ -102,6 +103,8 @@ def run_compute(op: str, body: dict[str, Any] | None) -> dict[str, Any]:
         return _snap_floor(payload)
     if name == "fusion_view":
         return _fusion_view(payload)
+    if name == "session_integrity":
+        return _session_integrity(payload)
     raise ComputeError(f"unknown compute op: {op}", code="unknown")
 
 
@@ -668,3 +671,63 @@ def _fusion_view(body: dict[str, Any]) -> dict[str, Any]:
         raise ComputeError("fusion_view needs maps and a transform", code="bad_request")
     fused = fuse_maps_for_routing(parse_map(golden_raw), parse_map(live_raw), transform)
     return {"ok": True, "fusion_view": map_view_model_from_parsed(fused)}
+
+
+def _session_integrity(body: dict[str, Any]) -> dict[str, Any]:
+    live_raw = body.get("live")
+    if not isinstance(live_raw, dict):
+        raise ComputeError("session_integrity needs a live map", code="bad_request")
+    live = parse_map(live_raw)
+    golden = None
+    golden_raw = body.get("golden")
+    if isinstance(golden_raw, dict):
+        golden = parse_map(golden_raw)
+    robot = body.get("robot_cm")
+    robot_cm = (
+        (float(robot[0]), float(robot[1]))
+        if robot is not None and len(robot) >= 2
+        else live.robot_cm
+    )
+    live_chargers = list(live.chargers_cm)
+    if live.charger_cm is not None and live.charger_cm not in live_chargers:
+        live_chargers.insert(0, live.charger_cm)
+    golden_chargers: list[tuple[float, float]] = []
+    if golden is not None:
+        golden_chargers = list(golden.chargers_cm)
+        if golden.charger_cm is not None and golden.charger_cm not in golden_chargers:
+            golden_chargers.insert(0, golden.charger_cm)
+    override_live = body.get("live_chargers_cm")
+    if override_live is not None:
+        live_chargers = [
+            (float(p[0]), float(p[1]))
+            for p in override_live
+            if p is not None and len(p) >= 2
+        ]
+    override_golden = body.get("golden_chargers_cm")
+    if override_golden is not None:
+        golden_chargers = [
+            (float(p[0]), float(p[1]))
+            for p in override_golden
+            if p is not None and len(p) >= 2
+        ]
+    transform = _transform(body.get("transform"))
+    kwargs: dict[str, Any] = {
+        "robot_cm": robot_cm,
+        "live_chargers_cm": live_chargers,
+        "golden_chargers_cm": golden_chargers,
+        "transform": transform,
+        "status_value": body.get("status_value"),
+        "status_flag": body.get("status_flag"),
+    }
+    if body.get("docked_away_cm") is not None:
+        kwargs["docked_away_cm"] = float(body["docked_away_cm"])
+    if body.get("dock_disagree_cm") is not None:
+        kwargs["dock_disagree_cm"] = float(body["dock_disagree_cm"])
+    try:
+        result = check_session_integrity(**kwargs)
+    except ValueError as err:
+        raise ComputeError(str(err), code="bad_request") from err
+    out = result.to_dict()
+    out["ok"] = True
+    out["integrity_ok"] = result.ok
+    return out

@@ -47,6 +47,7 @@ import tests.katalog.f43_thin_integration  # noqa: F401
 import tests.katalog.f44_match_throttle  # noqa: F401
 import tests.katalog.f45_zone_coverage  # noqa: F401
 import tests.katalog.f46_golden_probe  # noqa: F401
+import tests.katalog.f47_session_integrity  # noqa: F401
 from tests.katalog_frontend_ids import FRONTEND_KATALOG_IDS
 from tests.katalog_ha_ids import HA_KATALOG_IDS
 from tests.katalog_registry import REGISTRY
@@ -94,7 +95,9 @@ EXPECTED = [f"F{f:02d}-G{g:02d}" for f in range(1, 19) for g in range(1, 11)] + 
     f"F45-G{g:02d}" for g in range(1, 11)
 ] + [f"F45-S{s:02d}" for s in range(1, 26)] + [
     f"F46-G{g:02d}" for g in range(1, 11)
-] + [f"F46-S{s:02d}" for s in range(1, 26)]
+] + [f"F46-S{s:02d}" for s in range(1, 26)] + [
+    f"F47-G{g:02d}" for g in range(1, 11)
+] + [f"F47-S{s:02d}" for s in range(1, 26)]
 UNIT_CASES = [
     cid
     for cid in EXPECTED

@@ -64,6 +64,8 @@ from .const import (
     DEFAULT_MIN_CONFIDENCE_POST,
     DEFAULT_NAVIGATE_BEFORE_CLEAN,
     DEFAULT_SCAN_MAX_SECONDS,
+    DEFAULT_SESSION_DOCK_DISAGREE_CM,
+    DEFAULT_SESSION_DOCKED_AWAY_CM,
     DEFAULT_USERNAME,
     DOMAIN,
     GPU_EDITOR_LIGHT_TIMEOUT_S,
@@ -859,17 +861,80 @@ class MapMatcherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             return False
         return nonce != self._matched_live_nonce
 
+    async def _async_clear_match_state(self, *, reason: str) -> None:
+        """Drop a stale live↔golden transform so the next drive cannot reuse it (F47)."""
+        _LOGGER.info("Clearing match state (%s)", reason)
+        self.transform = None
+        self._matched_live_nonce = None
+        self.last_match_at = None
+        self.navigation.update_planning_transform(None)
+        try:
+            self._session_apply("match_weak", confidence=0.0)
+        except Exception:  # noqa: BLE001 — session best-effort
+            pass
+        await self.async_save()
+        self._publish()
+
+    async def _async_session_integrity(
+        self, transform: MapTransform | None
+    ) -> dict[str, Any]:
+        """Ask the addon whether dock/pose still agree with the stored match (F47)."""
+        live_raw = await self._api.get_map()
+        state = await self._api.get_state()
+        status_value, status_flag = robot_status_from_state(state)
+        body: dict[str, Any] = {
+            "live": live_raw,
+            "status_value": status_value,
+            "status_flag": status_flag,
+            "docked_away_cm": DEFAULT_SESSION_DOCKED_AWAY_CM,
+            "dock_disagree_cm": DEFAULT_SESSION_DOCK_DISAGREE_CM,
+        }
+        if self.golden_raw is not None:
+            body["golden"] = self.golden_raw
+        if transform is not None:
+            body["transform"] = transform.to_dict()
+        try:
+            return await self._async_addon_compute("session_integrity", body)
+        except ValetudoApiError:
+            # Without the addon brain we cannot soft-fail closed; treat as ok so
+            # callers still require a fresh rematch confidence gate.
+            _LOGGER.debug("session_integrity compute unavailable", exc_info=True)
+            return {"ok": True, "integrity_ok": True, "reason": "ok"}
+
     async def _ensure_match(self, *, scan_if_needed: bool = False) -> MapTransform:
         """Return a transform at/above ``min_confidence_post``.
 
-        If confidence is already good enough, reuse it immediately — even when the
-        live map nonce changed. Rematching on every Anfahren/Putzen click blocked
-        on the GPU lock (Live-Matching already rematches in the background) and
-        made the robot sit still after a "successful" rematch (F08).
+        With ``scan_if_needed=True`` (mission slice): always rematch once, run
+        F47 session integrity, and on fail or weak confidence clear the stale
+        transform and use existing F11 ``async_scan_until_matchable``.
 
-        Auto-scan stays off by default for weak matches; F11 hybrid scan runs only
-        when ``scan_if_needed=True``.
+        Without scan: if confidence is already good enough, reuse it immediately
+        — even when the live map nonce changed (F08). Weak matches rematch once;
+        auto-scan stays off unless ``scan_if_needed=True``.
         """
+        if scan_if_needed:
+            transform = await self.async_match()
+            integrity = await self._async_session_integrity(transform)
+            integrity_ok = bool(integrity.get("integrity_ok", True))
+            reason = str(integrity.get("reason") or "ok")
+            weak = transform.confidence < self.min_confidence_post
+            if integrity_ok and not weak:
+                return transform
+            fail_reason = (
+                reason
+                if not integrity_ok
+                else "weak_after_forced_rematch"
+            )
+            _LOGGER.info(
+                "Session integrity/rematch failed (%s, conf=%.0f%% < %.0f%%) — "
+                "clearing transform and starting F11 scan",
+                fail_reason,
+                transform.confidence * 100.0,
+                self.min_confidence_post * 100.0,
+            )
+            await self._async_clear_match_state(reason=fail_reason)
+            return await self.async_scan_until_matchable()
+
         transform = self.transform
         if (
             transform is not None
@@ -889,19 +954,11 @@ class MapMatcherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         transform = await self.async_match()
         if transform.confidence >= self.min_confidence_post:
             return transform
-        if not scan_if_needed:
-            raise ValetudoApiError(
-                f"Match confidence {transform.confidence:.2f} below threshold "
-                f"{self.min_confidence_post:.2f} — start scan_until_matchable "
-                "explicitly if you want hybrid exploration"
-            )
-        _LOGGER.info(
-            "Match %.0f%% < %.0f%% — starting cleaning exploration scan (max %.0fs)",
-            transform.confidence * 100.0,
-            self.min_confidence_post * 100.0,
-            DEFAULT_SCAN_MAX_SECONDS,
+        raise ValetudoApiError(
+            f"Match confidence {transform.confidence:.2f} below threshold "
+            f"{self.min_confidence_post:.2f} — start scan_until_matchable "
+            "explicitly if you want hybrid exploration"
         )
-        return await self.async_scan_until_matchable()
 
     async def _async_stop_navigation_only(
         self, *, clear_motion: bool = True

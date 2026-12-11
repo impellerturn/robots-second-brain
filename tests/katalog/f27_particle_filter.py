@@ -731,5 +731,5 @@ def _(ctx):
     assert "MATCH_LOCK_WAIT_S" in coord
     # HA no longer runs a local CPU matcher; rematch goes through the brain.
     assert 'compute("match"' in coord or "compute('match'" in coord
-    assert "Brain erforderlich" in coord
+    assert "Brain required" in coord
     assert "skipping CPU fallback" not in coord

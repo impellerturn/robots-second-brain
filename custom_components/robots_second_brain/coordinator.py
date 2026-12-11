@@ -172,7 +172,7 @@ class MapMatcherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # Editor Live-Matching rematch must not block get_editor (card poll).
         self._editor_rematch_task: asyncio.Task[None] | None = None
         # Nesting counter: while >0, Live-Matching must not rematch (mission /
-        # Anfahren / Putzen own the robot — nonce churn must not steal the GPU).
+        # Approach / clean own the robot — nonce churn must not steal the GPU).
         self._ops_hold_depth: int = 0
         # User pause from the card (F34): robot paused, loops must not treat
         # Valetudo ``paused`` as arrival / zone-done.
@@ -283,7 +283,7 @@ class MapMatcherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         del editor_light  # Brain owns timeouts; HA does not call a separate GPU URL.
         if not self._brain_ready():
             raise ValetudoApiError(
-                "Brain erforderlich — ohne erreichbares Hirn startet RobotsSecondBrain nicht."
+                "Brain required — RobotsSecondBrain will not start without a reachable brain."
             )
         mode = self.gpu_match_mode
         body: dict[str, Any] = {
@@ -906,7 +906,7 @@ class MapMatcherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         ):
             if await self._live_nonce_stale():
                 _LOGGER.info(
-                    "Reusing match %.0f%% for Anfahren/Putzen despite live map "
+                    "Reusing match %.0f%% for approach/clean despite live map "
                     "nonce change (threshold %.0f%%) — Live-Matching rematches "
                     "in the background",
                     transform.confidence * 100.0,
@@ -1382,8 +1382,8 @@ class MapMatcherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         )
         if not candidates:
             reason = (
-                "Dock nach Suchfahrt nicht in Livekarte "
-                "(keine Freifläche 40 cm ums Dock)"
+                "Dock not in live map after search "
+                "(no free floor 40 cm around the dock)"
             )
             self._session_apply("fail", reason=reason)
             await self.async_save()
@@ -1421,7 +1421,7 @@ class MapMatcherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             self._publish()
             raise
 
-        reason = "Dock nach Suchfahrt nicht in Livekarte"
+        reason = "Dock not in live map after search"
         _LOGGER.info("return_to_dock: %s — stopping", reason)
         self._session_apply("fail", reason=reason)
         await self.async_save()
@@ -1684,7 +1684,7 @@ class MapMatcherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             for poly in forbidden_live:
                 if point_in_polygon(goal_live[0], goal_live[1], poly):
                     raise ValetudoApiError(
-                        "Ziel liegt in einer Verbotszone — bitte außerhalb klicken"
+                        "Target is inside a no-go zone — click outside it"
                     )
             golden = parse_map(self.golden_raw) if self.golden_raw else None
             self.navigation.set_map_fusion_context(
@@ -1869,7 +1869,7 @@ class MapMatcherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
         # Geometric / walkable room centre — not zone-edge / doorway snap.
         # Expanded clean zones often stick past walls; room centre stays on
-        # befahrbarer Fläche (F08-G06).
+        # traversable floor (F08-G06).
         preferred = (
             (float(goal_live_cm[0]), float(goal_live_cm[1]))
             if goal_live_cm is not None
@@ -1889,7 +1889,7 @@ class MapMatcherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         for poly in forbidden_live:
             if point_in_polygon(goal[0], goal[1], poly):
                 raise ValetudoApiError(
-                    f"Raumziel für {room.name} liegt in einer Verbotszone"
+                    f"Room target for {room.name} is inside a no-go zone"
                 )
 
         near_pts: list[tuple[float, float]] = [
@@ -2289,7 +2289,7 @@ class MapMatcherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         """Wait until the vacuum finishes the zone after it has left idle once.
 
         Valetudo sometimes stays idle if a zone command was ignored; treating
-        that as success made „Anfahren + putzen“ look finished while the robot
+        that as success made "Drive and clean" look finished while the robot
         just stood still (F08-S24). Status must be read from
         ``StatusStateAttribute`` (F08-G07) — flat ``state[\"value\"]`` is empty
         on real Valetudo and made zone waits never see cleaning.
@@ -2301,7 +2301,7 @@ class MapMatcherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         before that return can be interrupted.
         """
         # After zone end, Valetudo may idle briefly before starting dock return
-        # (HA UI: „Rückkehr zur Ladestation“ == API ``returning``).
+        # (HA UI: "Returning to dock" == API ``returning``).
         dock_grace_s = 20.0
         deadline = asyncio.get_running_loop().time() + timeout
         saw_active = False

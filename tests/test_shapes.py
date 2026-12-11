@@ -54,7 +54,7 @@ def test_zero_slack_is_tight_then_snap_only():
 def test_room_default_is_loose():
     room = zones.Room(
         name="buero",
-        label="Büro",
+        label="Office",
         polygon_cm=[[100, 100], [200, 100], [180, 180], [100, 160]],
     )
     t = transform.MapTransform(0, 0, 0, 1.0)

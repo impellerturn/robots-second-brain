@@ -2,8 +2,8 @@ name: "Robots Second Brain"
 version: "0.1.4"
 slug: robots_second_brain
 description: >
-  Hirn für RobotsSecondBrain — Routing, Match-Orchestrierung (Throttle/Warm-Start),
-  Golden/Räume/Missionen. Valetudo bleibt in der HA-Integration (Robot-Bridge).
+  Brain for RobotsSecondBrain — routing, match orchestration (throttle/warm-start),
+  golden/rooms/missions. Valetudo stays in the HA integration (robot bridge).
 url: "https://github.com/example/robots-second-brain"
 arch:
   - aarch64

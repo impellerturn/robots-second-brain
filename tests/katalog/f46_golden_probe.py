@@ -1,4 +1,4 @@
-"""F46 — Golden-Backbone + Live-Tür-Probe (Approach/Push, Sticky)."""
+"""F46 — Golden backbone + live door probe (approach/push, sticky)."""
 
 from __future__ import annotations
 

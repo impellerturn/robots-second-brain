@@ -26,16 +26,16 @@ DEFAULT_FLOOR_HINT = "floor"
 
 _ROBOT_STATE_PHRASE = {
     "cleaning": "putzt",
-    "returning": "fährt zur Ladestation",
-    "returning_home": "fährt zur Ladestation",
+    "returning": "returning to the dock",
+    "returning_home": "returning to the dock",
     "docking": "dockt an",
-    "docked": "steht an der Ladestation",
-    "charging": "lädt",
+    "docked": "at the dock",
+    "charging": "charging",
     "idle": "ist bereit",
     "paused": "ist pausiert",
     "error": "meldet einen Fehler",
-    "going": "fährt",
-    "moving": "fährt",
+    "going": "moving",
+    "moving": "moving",
     "manual_control": "wird gesteuert",
 }
 

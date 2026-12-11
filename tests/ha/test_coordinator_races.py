@@ -71,7 +71,7 @@ async def test_f05_s14_cancel_navigation_resets_workflow(
     coord.rooms = [
         Room(
             "buero",
-            "Büro",
+            "Office",
             [[1800, 2100], [2100, 2100], [2100, 2400], [1800, 2400]],
         )
     ]
@@ -162,7 +162,7 @@ async def test_f08_s18_clean_without_match_fails(
     from robots_second_brain.zones import Room
 
     coord.rooms = [
-        Room("buero", "Büro", [[0, 0], [10, 0], [10, 10], [0, 10]])
+        Room("buero", "Office", [[0, 0], [10, 0], [10, 10], [0, 10]])
     ]
     with pytest.raises(Exception, match="golden|Match|confidence|No golden"):
         await coord.async_clean_rooms(["buero"], navigate=False)
@@ -211,7 +211,7 @@ async def test_f07_s13_goto_without_transform_gated(
     coord.transform = None
     from robots_second_brain.zones import Room
 
-    coord.rooms = [Room("buero", "Büro", [[0, 0], [10, 0], [10, 10], [0, 10]])]
+    coord.rooms = [Room("buero", "Office", [[0, 0], [10, 0], [10, 10], [0, 10]])]
     with pytest.raises(Exception, match="confidence|Match|floor|pose|Live"):
         await coord.async_navigate_to_room("buero")
 

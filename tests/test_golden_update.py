@@ -26,7 +26,7 @@ def _shift_map(raw: dict, dx_px: int, dy_px: int) -> dict:
 def test_transform_room_applies_translation():
     room = zones.Room(
         name="buero",
-        label="Büro",
+        label="Office",
         polygon_cm=[[100, 200], [150, 200], [150, 260], [100, 260]],
     )
     t = transform.MapTransform(dx_cm=30, dy_cm=-10, theta_rad=0.0, confidence=1.0)

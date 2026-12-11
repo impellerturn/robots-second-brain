@@ -4,6 +4,7 @@
   "codeowners": ["@impellerturn"],
   "config_flow": true,
   "dependencies": [
+    "http",
     "vacuum"
   ],
   "documentation": "https://github.com/impellerturn/robots-second-brain",

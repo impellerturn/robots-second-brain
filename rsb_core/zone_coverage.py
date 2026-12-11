@@ -565,4 +565,4 @@ def coverage_skip_reason(rect_count: int, uncovered_cells: int) -> str | None:
 
 def remainder_label(decision: ClosureDecision) -> str:
     rooms = ", ".join(decision.room_ids) if decision.room_ids else "ohne Raum"
-    return f"{decision.reason}: {decision.open_count} Zellen, Räume {rooms}"
+    return f"{decision.reason}: {decision.open_count} Zellen, Rooms {rooms}"

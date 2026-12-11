@@ -149,7 +149,7 @@ def _(ctx):
     assert "CONF_BRAIN_MODE" not in const
     assert "brain_mode" not in const
     agents = (ROOT / "AGENTS.md").read_text(encoding="utf-8")
-    assert "Kein `brain_mode`" in agents or "kein `brain_mode`" in agents.lower() or "Kein `brain_mode`" in agents
+    assert "no `brain_mode`" in agents.lower()
 
 
 @case("F44-S01")

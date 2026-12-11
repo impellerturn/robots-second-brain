@@ -902,7 +902,7 @@ class MissionManager:
             (by_name[rid].label or rid) if rid in by_name else rid for rid in resolved
         ]
         title = (name or "").strip() or (
-            labels[0] if len(labels) == 1 else "Putzen: " + ", ".join(labels)
+            labels[0] if len(labels) == 1 else "Clean: " + ", ".join(labels)
         )
         return await self.async_upsert_mission(
             {
@@ -1236,7 +1236,7 @@ class MissionManager:
                     return [float(v) for v in rect]
                 return [float(v) for v in rect_golden_to_live(rect, transform)]
 
-            # Phase 3 — Anfahren zur geometrischen/begehbaren Raummitte; Ankunft
+            # Phase 3 — approach geometric/walkable room centre; arrival
             # bei ≤1,5 m. Danach ZoneCleaning (Annahme: von der Mitte erreichbar).
             live_now = parse_map(await coord._api.get_map())  # noqa: SLF001
             robot_now = live_now.robot_cm
@@ -1266,7 +1266,7 @@ class MissionManager:
 
             if already_near_room:
                 _LOGGER.info(
-                    "Mission room %s: skip Anfahren — within %.0f cm of room centre",
+                    "Mission room %s: skip approach — within %.0f cm of room centre",
                     room_id,
                     DEFAULT_ROOM_CENTER_ARRIVAL_CM,
                 )

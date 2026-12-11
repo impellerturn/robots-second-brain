@@ -1,74 +1,74 @@
 # Agent guidance for RobotsSecondBrain
 
-## Designregel: Hirn rechnet, HA spricht nur mit Valetudo und der Karte
+## Design rule: the brain computes; HA only talks to Valetudo and the card
 
-Feature-Logik liegt in `rsb_core/` und im **Docker-Hirn** (`deploy/brain/`). Matching-Kerne liegen in `gpu_match_service/` und werden **im Hirn-Prozess** geladen. Die Integration macht Valetudo-HTTP, Entities, die Lovelace-Karte, die Bridge und den **HA Store** (einzige Dauerpersistenz).
+Feature logic lives in `rsb_core/` and the **Docker brain** (`deploy/brain/`). Matching cores live in `gpu_match_service/` and load **inside the brain process**. The integration owns Valetudo HTTP, entities, the Lovelace card, the bridge, and the **HA Store** (the only durable persistence).
 
-| Wo arbeiten | Was dort hingehört |
+| Where to work | What belongs there |
 |-------------|-------------------|
-| `rsb_core/` + `deploy/brain/` | Routing, Session-FSM, Match-Orchestrierung, Compute-API, TLS-Entrypoint. Default `match_backend=embedded`. Hirn speichert keine Golden/Räume/Missionen auf Disk. |
-| `gpu_match_service/` | Scan-Matching, Scoring, CUDA, Partikel, Grid — als **Library** im Hirn, kein separates Prod-Deployment |
-| `custom_components/robots_second_brain/` | Valetudo-HTTP, Entities, Card, Services/WebSocket-Bridge, Store, Install-Assistent |
-| `addon_robots_second_brain/` | **Deprecated** — kein Produktpfad, nicht erweitern |
+| `rsb_core/` + `deploy/brain/` | Routing, session FSM, match orchestration, compute API, TLS entrypoint. Default `match_backend=embedded`. The brain does not store golden maps, rooms, or missions on disk. |
+| `gpu_match_service/` | Scan matching, scoring, CUDA, particles, grid — as a **library** in the brain, not a separate production deployment |
+| `custom_components/robots_second_brain/` | Valetudo HTTP, entities, card, services/WebSocket bridge, store, install wizard |
+| `addon_robots_second_brain/` | **Deprecated** — not a product path; do not extend |
 
-### Verbindliche Konsequenzen für Agents
+### Binding consequences for agents
 
-1. Feature-Logik für Navigation, Match-Throttle, Missionen und FSM in `rsb_core` oder im Hirn-Entrypoint. Nicht in `coordinator.py` erweitern.
-2. Matcher-Tuning in `gpu_match_service/`. Danach Hirn-Container/Prozess neu starten und Match/Suchfahrt testen. Kein `ha core restart`, solange nur der Matcher geändert wurde.
-3. HA-Änderungen nur bei Entities, Card, Valetudo-Client, Bridge, Store oder Config-Flow.
-4. Keine Valetudo-Secrets im Hirn. Die Integration bleibt der einzige Valetudo-Zugang.
-5. Es gibt kein `brain_mode` und kein Supervisor-Addon als Support-Pfad. Die Integration startet ohne erreichbares Hirn (`https://` + Token) nicht. Algorithmen nur in `rsb_core` / `gpu_match_service`. Unter `custom_components/` keine zweiten Kopien von `pathfinding.py`, `matcher.py`, …
-6. Katalog: Hirn und Bridge F40–F43. Match-Throttle F44. Zonenabdeckung F45. Matcher F26/F27.
-7. Algorithmus-Tests importieren `rsb_core` und dieselbe `run_compute`-Funktion wie der HTTP-Handler.
-8. Keine Heimnetz-/VLAN-/Host-Dokumentation in öffentlichen Dateien. Öffentliche Doku: Valetudo → HA-Integration → Docker-Hirn (TLS) → CUDA im Hirn.
-9. Produktton Matching: **GPU ist der Normalfall.** CPU-Fallback bewusst als langsam bezeichnen. Kein Ton, der CPU als gleichwertige Produktion darstellt.
-10. Keine persönlichen Karten committen. Public: `testdata/synthetic/`. Private: `testdata/private/` (gitignored).
-11. HA ruft **keinen** separaten Match-HTTP-Dienst mehr auf. Nur Hirn-URL.
-12. Persistenz: nur HA Store. Hirn-Disk-Writes für Fachdaten nicht wiedereinführen.
+1. Put navigation, match throttle, missions, and FSM feature logic in `rsb_core` or the brain entrypoint. Do not grow `coordinator.py` for that.
+2. Tune the matcher in `gpu_match_service/`. Then restart the brain container/process and test match/scan. Do not `ha core restart` when only the matcher changed.
+3. Change HA only for entities, card, Valetudo client, bridge, store, or config flow.
+4. No Valetudo secrets in the brain. The integration remains the only Valetudo access point.
+5. There is no `brain_mode` and no Supervisor addon support path. The integration does not start without a reachable brain (`https://` + token). Algorithms stay in `rsb_core` / `gpu_match_service`. Do not keep second copies of `pathfinding.py`, `matcher.py`, … under `custom_components/`.
+6. Catalog: brain and bridge F40–F43. Match throttle F44. Zone coverage F45. Matcher F26/F27.
+7. Algorithm tests import `rsb_core` and the same `run_compute` function the HTTP handler uses.
+8. No home-network / VLAN / host documentation in public files. Public docs: Valetudo → HA integration → Docker brain (TLS) → CUDA in the brain.
+9. Matching product tone: **GPU is the normal case.** Call the CPU fallback slow on purpose. Do not present CPU as an equal production path.
+10. Do not commit personal maps. Public: `testdata/synthetic/`. Private: `testdata/private/` (gitignored).
+11. HA no longer calls a separate match HTTP service. Brain URL only.
+12. Persistence: HA Store only. Do not reintroduce brain disk writes for domain data.
 
-Diese Regel gilt für alle Agents und Sessions.
+This rule applies to every agent and session.
 
-## Testkatalog-Pflicht (verbindlich)
+## Test catalog requirement (binding)
 
-Jedes Feature braucht in `custom_components/robots_second_brain/tests/TESTKATALOG.md` mindestens **10 Gut-Fälle** und **25 Schlecht-Fälle**.
+Every feature needs at least **10 good cases** and **25 bad cases** in `custom_components/robots_second_brain/tests/TESTKATALOG.md`.
 
-### Regeln
+### Rules
 
-1. Vor Implementierung oder Erweiterung: Katalog schärfen (`Fnn-G01…G10` / `Fnn-S01…S25`).
-2. Neue Features: neue Feature-ID mit eigenem 10+25-Block.
-3. Automatisierte Tests mit Katalog-IDs verknüpfen.
-4. Ein Test darf mehrere IDs abdecken; eine ID darf mehrere Tests brauchen.
-5. Jeder Fall beschreibt konkretes Verhalten (Atomarität, Abbruch, Migration).
-6. Katalog und Code bei Verhaltensänderungen mitziehen.
+1. Before implementing or extending: sharpen the catalog (`Fnn-G01…G10` / `Fnn-S01…S25`).
+2. New features: new feature ID with its own 10+25 block.
+3. Link automated tests to catalog IDs.
+4. One test may cover several IDs; one ID may need several tests.
+5. Every case describes concrete behavior (atomicity, abort, migration).
+6. Keep catalog and code in sync when behavior changes.
 
-### Abdeckungsnotiz (Beispiel)
+### Coverage note (example)
 
 ```text
 F01-G03 ← tests/test_golden_update.py::test_plan_rollover_translates_rooms_with_shifted_map
 F01-S07 ← tests/test_golden_update.py::test_plan_rollover_aborts_on_low_confidence
 ```
 
-### Nicht verhandelbar
+### Non-negotiable
 
-Ohne erfüllten 10/25-Katalogblock ist ein Feature für die Testplanung nicht abnahmefähig.
+Without a completed 10/25 catalog block, a feature is not ready for test planning acceptance.
 
-## Match entwickeln (ohne HA-Neustart)
+## Developing match (without an HA restart)
 
-Matching lebt als Library unter `gpu_match_service/`, ausgeführt **im Hirn**. Schwere Tests können weiterhin `RSB_MATCH_URL` nutzen, wenn ein HTTP-Matcher zum Bench erreichbar ist; fehlt die Env → `pytest.skip`. Bevorzugt: Hirn mit CUDA oder In-Process-Library-Tests.
+Matching lives as a library under `gpu_match_service/`, executed **in the brain**. Heavy tests may still use `RSB_MATCH_URL` when an HTTP matcher is reachable for benches; if the env is missing → `pytest.skip`. Prefer a CUDA brain or in-process library tests.
 
-Algorithmus ändern → Hirn neu starten → Match/Suchfahrt. Kein Core-Restart nur für Matcher-Änderungen.
+Change the algorithm → restart the brain → match/scan. No core restart only for matcher changes.
 
-Live-Rematch steuert das **Hirn** (Throttle X/Y/Z); Helper/UI bleiben in HA. Katalog: **F26**, **F27**, **F30**, **F31**, **F44**. Default-Mode `particle`.
+Live rematch is driven by the **brain** (X/Y/Z throttle); helpers/UI stay in HA. Catalog: **F26**, **F27**, **F30**, **F31**, **F44**. Default mode `particle`.
 
-Prod-Defaults: Likelihood **σ=1.0**, **N≈800**. Bench: `scripts/bench_bedroom_partial.py`.
+Production defaults: likelihood **σ=1.0**, **N≈800**. Bench: `scripts/bench_bedroom_partial.py`.
 
 ## TDD
 
-1. Katalog 10+25 anlegen/schärfen.
-2. Tests zuerst (rot), dann Implementierung (grün).
-3. Jeder Fix = Regressionstest + Katalog-ID.
-4. Schwere Match-Tests → Env oder Hirn mit CUDA.
+1. Create/sharpen the 10+25 catalog.
+2. Tests first (red), then implementation (green).
+3. Every fix = regression test + catalog ID.
+4. Heavy match tests → env or brain with CUDA.
 
-## Parallel-Agents: genau ein HA-Writer
+## Parallel agents: exactly one HA writer
 
-Mehrere Agents dürfen parallel an Katalog, `rsb_core`, Hirn-Contracts und Doku arbeiten. **Zu jedem Zeitpunkt darf nur ein Agent Home Assistant mutieren** (Config, Integration deployen, `ha core restart`, Lovelace, Live-Services am Roboter). Andere nur lesen oder lokal testen. Hirn-Deploy darf parallel zum Code laufen, nicht parallel zu einem zweiten HA-Writer.
+Several agents may work in parallel on catalog, `rsb_core`, brain contracts, and docs. **At any moment only one agent may mutate Home Assistant** (config, deploy integration, `ha core restart`, Lovelace, live robot services). Others only read or test locally. Brain deploy may run in parallel with code work, not in parallel with a second HA writer.

@@ -66,7 +66,7 @@ def _(ctx):
 @case("F02-G09")
 def _(ctx):
     from rsb_core.brain.golden_update import plan_golden_rollover
-    r = Room("buero","Büro",[[1800,2100],[2100,2100],[2100,2400]])
+    r = Room("buero","Office",[[1800,2100],[2100,2100],[2100,2400]])
     _, rooms, _, _ = plan_golden_rollover(
         old_golden_raw=ctx["golden_raw"],
         new_golden_raw=ctx["golden_raw"],

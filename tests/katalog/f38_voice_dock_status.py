@@ -228,7 +228,7 @@ def _(ctx):
     assert "_async_plan_route" in coord
     assert '"route"' in coord
     assert "dock_search_ring_cm" in coord
-    assert "Dock nach Suchfahrt nicht" in coord
+    assert "Dock not in live map after search" in coord
     assert "plan_point_goto_sections" not in coord
     assert "should_native_dock_handoff" in coord
     assert "early_arrive_fn" in coord
@@ -536,11 +536,11 @@ def _(ctx):
 def _(ctx):
     payload = build_voice_status(
         session_phase="navigating",
-        session_label="Fährt zum Ziel…",
+        session_label="Driving to target…",
         robot_state="going",
     )
     assert payload["session_phase"] == "navigating"
-    assert payload["session_label"] == "Fährt zum Ziel…"
+    assert payload["session_label"] == "Driving to target…"
 
 
 @case("F38-S20")
@@ -577,7 +577,7 @@ def _(ctx):
         Path(__file__).resolve().parents[2]
         / "custom_components/robots_second_brain/coordinator.py"
     ).read_text(encoding="utf-8")
-    assert "Dock nach Suchfahrt nicht" in coord
+    assert "Dock not in live map after search" in coord
     assert "basic_control(\"home\")" in coord or "basic_control('home')" in coord
     # Blind home-after-wait path must be gone.
     assert "_async_wait_for_live_dock_home" not in coord

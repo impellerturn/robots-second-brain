@@ -1,7 +1,7 @@
 """Local feature E2E journeys F01–F11 with FakeValetudoApi (no live robot / no deploy).
 
 Each test exercises the coordinator (and where useful HA services) as one end-to-end
-path for that feature. Katalog Gut-Fälle are referenced in docstrings.
+path for that feature. Katalog good cases are referenced in docstrings.
 """
 
 from __future__ import annotations
@@ -75,7 +75,7 @@ async def test_e2e_f02_rooms_upsert_remove_set(e2e_coord, golden_raw):
     await seed_golden(coord, api, golden_raw)
 
     await coord.async_upsert_room(
-        {"name": "buero", "label": "Büro", "polygon": BUERO.polygon_cm}
+        {"name": "buero", "label": "Office", "polygon": BUERO.polygon_cm}
     )
     await coord.async_upsert_room(
         {
@@ -87,7 +87,7 @@ async def test_e2e_f02_rooms_upsert_remove_set(e2e_coord, golden_raw):
     assert {r.name for r in coord.rooms} == {"buero", "flur"}
 
     await coord.async_set_rooms(
-        [{"name": "buero", "label": "Büro", "polygon": BUERO.polygon_cm}]
+        [{"name": "buero", "label": "Office", "polygon": BUERO.polygon_cm}]
     )
     assert [r.name for r in coord.rooms] == ["buero"]
 
@@ -101,7 +101,7 @@ async def test_e2e_f03_shape_to_live_rectangles(e2e_coord, golden_raw):
     coord, api, _entry = e2e_coord
     await seed_golden(coord, api, golden_raw)
     await coord.async_upsert_room(
-        {"name": "buero", "label": "Büro", "polygon": BUERO.polygon_cm}
+        {"name": "buero", "label": "Office", "polygon": BUERO.polygon_cm}
     )
     transform = await coord.async_match()
     rects = coord.rooms[0].to_live_rectangles(transform)
@@ -151,7 +151,7 @@ async def test_e2e_f06_navigate_to_room(e2e_coord, golden_raw):
     coord, api, _entry = e2e_coord
     await seed_golden(coord, api, golden_raw)
     await coord.async_upsert_room(
-        {"name": "buero", "label": "Büro", "polygon": BUERO.polygon_cm}
+        {"name": "buero", "label": "Office", "polygon": BUERO.polygon_cm}
     )
     path = await coord.async_navigate_to_room("buero")
     assert path
@@ -177,7 +177,7 @@ async def test_e2e_f08_navigate_and_clean(e2e_coord, golden_raw):
     coord, api, _entry = e2e_coord
     await seed_golden(coord, api, golden_raw)
     await coord.async_upsert_room(
-        {"name": "buero", "label": "Büro", "polygon": BUERO.polygon_cm, "iterations": 2}
+        {"name": "buero", "label": "Office", "polygon": BUERO.polygon_cm, "iterations": 2}
     )
 
     api.goto_calls.clear()
@@ -247,7 +247,7 @@ async def test_e2e_f10_ha_services_and_sensors(
         {
             "config_entry_id": entry.entry_id,
             "name": "buero",
-            "label": "Büro",
+            "label": "Office",
             "polygon": BUERO.polygon_cm,
             "iterations": 1,
         },
@@ -291,7 +291,7 @@ async def test_e2e_f06_cancel_mid_navigation(e2e_coord, golden_raw):
     coord, api, _entry = e2e_coord
     await seed_golden(coord, api, golden_raw)
     await coord.async_upsert_room(
-        {"name": "buero", "label": "Büro", "polygon": BUERO.polygon_cm}
+        {"name": "buero", "label": "Office", "polygon": BUERO.polygon_cm}
     )
     api.hold_goto = asyncio.Event()
 

@@ -71,7 +71,7 @@ test.describe("F02-G04 room rename in card", () => {
       const payload = structuredClone(window.__harness.goldenPayload);
       payload.rooms.push({
         name: "kueche",
-        label: "Küche",
+        label: "Kitchen",
         polygon_cm: [
           [2200, 2100],
           [2400, 2100],
@@ -97,7 +97,7 @@ test.describe("F02-G04 room rename in card", () => {
           entry_id: card._entryId(),
           old_name: "buero",
           new_name: "kueche",
-          new_label: "Büro",
+          new_label: "Office",
         });
         return { ok: true };
       } catch (err) {

@@ -116,7 +116,7 @@ test.describe("F12 Live view + overlay + integration buttons", () => {
     expect(ui.statusDetail).toMatch(/Overlay view/);
   });
 
-  test("F01-G01 / F32-G04 UI save_golden via Räume", async ({ page }) => {
+  test("F01-G01 / F32-G04 UI save_golden via Rooms", async ({ page }) => {
     await page.evaluate(() =>
       window.__harness.mount({ noGolden: true, withLive: true })
     );
@@ -146,11 +146,11 @@ test.describe("F12 Live view + overlay + integration buttons", () => {
     expect(ui.viewMode).toBe("golden");
   });
 
-  test("F32-G09 / F34-S16 Save lives under Räume not Karte toolbar", async ({ page }) => {
+  test("F32-G09 / F34-S16 Save lives under Rooms not map toolbar", async ({ page }) => {
     await page.evaluate(() => window.__harness.mount({ withOverlay: true }));
     await settle(page);
     let ui = await chrome(page);
-    // Viewbar under the map: Live/Referenzkarte/Overlay — Fusion only under Räume.
+    // Viewbar under the map: Live/reference map/Overlay — Fusion only under Rooms.
     expect(ui.sideTab).toBe("map");
     expect(ui.buttons.find((b) => b.text === "Update")).toBeFalsy();
     expect(ui.buttons.find((b) => b.text === "Fusion")).toBeTruthy();
@@ -448,7 +448,7 @@ test.describe("F12 Live view + overlay + integration buttons", () => {
       const base = structuredClone(window.__harness.goldenWithOverlay);
       base.state = {
         ...(base.state || {}),
-        session_view: { phase: "cleaning", busy: true, headline: "Zonenreinigung läuft…" },
+        session_view: { phase: "cleaning", busy: true, headline: "Zone cleaning in progress…" },
         last_nav_goal_cm: [2000, 2300],
         last_nav_goal_golden_cm: [2000, 2300],
         last_nav_path_golden_cm: [
@@ -584,7 +584,7 @@ test.describe("F12 Live view + overlay + integration buttons", () => {
       });
     });
     await settle(page);
-    // Select a room so "Anfahren + putzen" appears.
+    // Select a room so "Drive and clean" appears.
     await page.evaluate(() => {
       const card = window.__harness.cardEl();
       card._selected = "buero";

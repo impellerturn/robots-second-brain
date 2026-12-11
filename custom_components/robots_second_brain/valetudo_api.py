@@ -75,7 +75,7 @@ def is_returning_to_station(value: str, flag: str = "") -> bool:
 
     Used to abort auto-dock between remaining mission zones (F08-G07).
     Valetudo API uses ``returning``; HA UI often shows the German label
-    „Rückkehr zur Ladestation“ for the same status.
+    "Returning to dock" (and German Valetudo labels) for the same status.
     """
     value_l = (value or "").lower().strip()
     flag_l = (flag or "").lower().strip()
@@ -249,7 +249,7 @@ class ValetudoApi:
                 }
             )
         # Valetudo ZoneCleaningCapability enum is ``clean`` (not ``start``).
-        # ``action: start`` returns 400 and the robot stays idle after Anfahren.
+        # ``action: start`` returns 400 and the robot stays idle after approach.
         await self._request_json(
             "PUT",
             "/api/v2/robot/capabilities/ZoneCleaningCapability",

@@ -1,4 +1,4 @@
-"""F47 — Session-Integrität nach manuellem Tragen → F11-Einstieg."""
+"""F47 — Session integrity after manual carry → F11 entry."""
 
 from __future__ import annotations
 

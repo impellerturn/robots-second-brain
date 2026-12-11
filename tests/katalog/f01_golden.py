@@ -18,7 +18,7 @@ from robots_second_brain.zones import Room
 def _room():
     return Room(
         name="buero",
-        label="Büro",
+        label="Office",
         polygon_cm=[[1800, 2100], [2100, 2100], [2100, 2400], [1800, 2400]],
     )
 

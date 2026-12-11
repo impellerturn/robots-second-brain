@@ -31,7 +31,7 @@ def test_f24_public_mission_still_hides_zones() -> None:
 
     mission = Mission(
         id="m1",
-        name="Küche",
+        name="Kitchen",
         room_ids=["kueche"],
         primary_entry_id="entry",
         room_details=[
@@ -50,7 +50,7 @@ def test_f24_public_mission_still_hides_zones() -> None:
 def test_public_mission_hides_zones() -> None:
     mission = Mission(
         id="m1",
-        name="Küche",
+        name="Kitchen",
         room_ids=["kueche"],
         primary_entry_id="entry",
         room_details=[

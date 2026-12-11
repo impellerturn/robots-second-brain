@@ -18,7 +18,7 @@ def _room(name: str, label: str | None = None) -> Room:
 
 def test_f02_g04_rename_label_and_id_keeps_geometry():
     rooms, updated = rename_room_in_list(
-        [_room("buero", "Büro")],
+        [_room("buero", "Office")],
         "buero",
         new_name="wohnzimmer",
         new_label="Wohnzimmer",
@@ -45,7 +45,7 @@ def test_f02_s11_rename_collision_rejects():
 
 def test_rename_label_only():
     rooms, updated = rename_room_in_list(
-        [_room("buero", "Büro")],
+        [_room("buero", "Office")],
         "buero",
         new_label="Arbeitszimmer",
     )

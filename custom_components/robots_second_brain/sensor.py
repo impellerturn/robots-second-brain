@@ -24,7 +24,7 @@ from .const import (
 
 # Friendly vacuum status labels for attribute rows (German UI).
 _MATCH_PROGRESS_LABEL = {
-    True: "läuft",
+    True: "running",
     False: "idle",
 }
 from .coordinator import MapMatcherCoordinator

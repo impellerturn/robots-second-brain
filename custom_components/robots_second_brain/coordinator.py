@@ -248,12 +248,13 @@ class MapMatcherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         *,
         editor_light: bool = False,
     ) -> MapTransform:
-        """Prefer GPU HTTP match (non-blocking); fall back to local CPU matcher.
+        """Match via the brain (CUDA preferred there; CPU path is slow).
 
         Only one match runs at a time (``_match_lock``). Waiters give up after
-        ``MATCH_LOCK_WAIT_S`` so a stuck GPU cannot block the UI forever.
+        ``MATCH_LOCK_WAIT_S`` so a stuck match cannot block the UI forever.
         Particle defaults match prod bench (~3 s at N=800, σ=1.0).
-        ``editor_light`` skips heavy CPU fallback so card rematch cannot stall HA.
+        ``editor_light`` is accepted for call-site compatibility; the brain owns
+        timeouts — HA does not fall back to a local CPU matcher.
         """
         try:
             await asyncio.wait_for(

@@ -1364,7 +1364,7 @@ uniform. HA serialisiert Matches (`_match_lock`) und bricht Warten/Jobs ab
 22. **F27-S22** Body > `MAX_BODY_BYTES` → HTTP 400.
 23. **F27-S23** GPU-Host weg (`ClientError`) → Fehler am Client. Der CPU-Matcher bleibt im Addon-Paket (`rsb_core.brain.matcher`) nutzbar, nicht im HA-Prozess.
 24. **F27-S24** `cardinal_bias=0` → keine Kardinal-Häufung; Bias=1 + noise=0 → exakter Kardinal.
-25. **F27-S25** `EDITOR_AUTO_REMATCH` default aus; Default-Mode `particle`; Prod-Defaults N=800 / σ=1.0 / Likelihood; Confidence live→golden (+ Floor), ohne hartes Visibility-Nullsetzen. Live-Matching entscheidet das Hirn (`ingest_live`); `_match_lock` + Timeouts; Multi-Dock-Anker / Translations-Gitter.
+25. **F27-S25** `EDITOR_AUTO_REMATCH` default aus; Default-Mode `particle`; Prod-Defaults N=800 / σ=1.0 / Likelihood; Confidence live→golden (+ Floor), ohne hartes Visibility-Nullsetzen. Live-Matching entscheidet das Hirn (`ingest_live` / `compute("match")`); kein lokaler CPU-Fallback in HA; `_match_lock` + Timeouts; Multi-Dock-Anker / Translations-Gitter.
 
 ### Abdeckung
 

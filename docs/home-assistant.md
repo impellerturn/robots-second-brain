@@ -1,16 +1,18 @@
 # Home Assistant integration
 
-[Sequences](sequences.md) · [Docs home](README.md) · [GPU match service](gpu-match-service.md)
+[Sequences](sequences.md) · [Docs home](README.md) · [Deployment](deployment.md) · [Match library](gpu-match-service.md)
 
 Who owns match, routing, and storage is in [Architecture](architecture.md).
 
 ## Domain
 
 - Domain id: `robots_second_brain`.
-- Config flow fields: Valetudo host, vacuum entity, user, and password.
-- Options include confidence thresholds, the early-match flag, `gpu_match_url`, and `gpu_match_mode`.
-- Set `gpu_match_url` to a CUDA match host. Empty means the slow CPU fallback in the brain — usable in a pinch, not for day-to-day Live matching.
-- `gpu_match_mode` is `particle` or `grid`. The default is `particle`.
+- Install from HACS. The brain must already be reachable over **HTTPS** with tokens ([Deployment](deployment.md)).
+- Config flow (wizard): intro → brain URL / access token / bridge token / TLS verify → Valetudo vacuum + host + credentials.
+- Options: brain URL and tokens, TLS verify, confidence thresholds, early-match flag, `gpu_match_mode` (`particle` or `grid`, default `particle`).
+- There is no supported `gpu_match_url` path. Matching runs only in the brain. Attach a GPU there; CPU-only matching is slow.
+
+Durable golden maps, rooms, and missions live in the Home Assistant Store for the config entry. The brain does not keep them on disk.
 
 ## Lovelace card
 
@@ -27,7 +29,7 @@ The card polls `get_editor` every `refresh_seconds`. The default is 5.
 | Entity | Role |
 | --- | --- |
 | `input_boolean.robotssecondbrain_zonen_debug` | Zone debug overlay. Set it as `zone_debug_entity` on the card. |
-| `input_boolean.robotssecondbrain_live_matching` | Arms live matching. The addon decides when a rematch runs. |
+| `input_boolean.robotssecondbrain_live_matching` | Arms live matching. The **brain** decides when a rematch runs. Leave it off until CUDA works. |
 
 ## Services
 
@@ -35,9 +37,9 @@ Automations call these services. Schemas are in `services.yaml` and `strings.jso
 
 | Service | Purpose |
 | --- | --- |
-| `robots_second_brain.save_golden_map` | Save or update the golden map. |
+| `robots_second_brain.save_golden_map` | Save or update the golden map (HA Store). |
 | `robots_second_brain.revert_golden_map` | Swap back to the previous golden map. |
-| `robots_second_brain.match` | Match the live map and store the transform. |
+| `robots_second_brain.match` | Match the live map via the brain; store the transform in HA. |
 | `robots_second_brain.set_rooms` | Replace all rooms. |
 | `robots_second_brain.upsert_room` | Create or change one room. |
 | `robots_second_brain.rename_room` | Rename one room. |
@@ -93,7 +95,7 @@ After a restart the V1 has no map. It cannot drive straight to a room name. GoTo
 `navigate_to_room`, and `clean_rooms` with `navigate: true`, do this.
 
 1. A live map and a match must already exist.
-2. The addon searches free floor for a path to the room center. A missing path is a normal failure. The path does not cut through walls.
+2. The brain searches free floor for a path to the room center. A missing path is a normal failure. The path does not cut through walls.
 3. The path becomes GoTo waypoints about 120 cm apart. On a clear stretch they stay at least 70 cm apart.
 4. The integration sends one point, waits for arrival, then sends the next point.
 5. Zone cleaning starts after the last arrival.
@@ -115,8 +117,8 @@ Each config entry exposes these sensors.
 
 | You change | Restart |
 | --- | --- |
-| `gpu_match_service/` algorithm | The match service only. Do not restart Home Assistant core. |
-| `gpu_match_client.py` or the coordinator | Reload the integration, or restart Home Assistant core. |
+| `gpu_match_service/` algorithm | Restart the **brain** container/process only. Do not restart Home Assistant core. |
+| Integration Python / options | Reload the integration, or restart Home Assistant core. |
 | Card JavaScript | Hard-reload the frontend. |
 
 Match failure order is in [Architecture](architecture.md).

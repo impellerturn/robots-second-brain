@@ -22,7 +22,7 @@ The golden map is the reference you keep. It holds walls, floor, the charger, yo
 
 Home Assistant stores it under `robots_second_brain.<entry_id>`. The robot does not store it.
 
-`save_golden_map` updates it. The addon matches the old golden map onto the new map and moves the rooms. Home Assistant writes storage only after that answer. A failed match leaves the previous golden map in place.
+`save_golden_map` updates it. The brain matches the old golden map onto the new map and moves the rooms. Home Assistant writes the Store only after that answer. A failed match leaves the previous golden map in place. The brain does not keep a durable copy on disk.
 
 ## Live map
 
@@ -63,13 +63,13 @@ Particle mode keeps many guesses at once. One particle is one guess. The guess h
 | Grid, `mode=grid` | Four wall angles, then ±10° around the winner. |
 | Particle, `mode=particle` | Many particles. Most start on the four wall angles. |
 
-Particle scoring is GPU work. On CPU alone a full particle run is slow; treat that as a fallback, not the normal setup. Details are in the [GPU match service](gpu-match-service.md).
+Particle scoring is GPU work inside the Docker brain. On CPU alone a full particle run is slow; treat that as a fallback, not the normal setup. Details are in the [match library](gpu-match-service.md).
 
 ## Rooms and Valetudo zones
 
 You edit polygons on the golden map. A Valetudo zone is the rectangle the robot accepts for a clean. The sides of that rectangle stay parallel to the live map axes.
 
-The addon turns each polygon into live rectangles with `POST /v1/compute/zones`. Home Assistant sends those rectangles as a Valetudo zone clean. Finished-zone coverage uses `POST /v1/compute/coverage`.
+The brain turns each polygon into live rectangles with `POST /v1/compute/zones`. Home Assistant sends those rectangles as a Valetudo zone clean. Finished-zone coverage uses `POST /v1/compute/coverage`.
 
 The rectangle step is coarse.
 

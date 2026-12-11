@@ -6,7 +6,7 @@ Valetudo is firmware on the vacuum. It replaces the vendor cloud app and publish
 
 Home Assistant then does the work the robot firmware does not.
 
-**Plan for a GPU.** Map matching (lining up the live scan with your saved floor plan) is heavy. On a CPU it is slow on purpose as a last resort. Wire an NVIDIA GPU to the brain or to the match service before you rely on Live matching, scans, or frequent rematches. See [Deployment](docs/deployment.md).
+**Plan for a GPU.** Map matching (lining up the live scan with your saved floor plan) is heavy. On a CPU it is slow on purpose as a last resort. Wire an NVIDIA GPU to the Docker brain before you rely on Live matching, scans, or frequent rematches. See [Deployment](docs/deployment.md).
 
 - A reference map. You save one floor plan and draw rooms on it. The next time the robot maps, RobotsSecondBrain finds how the new map shifted and rotated, and moves your rooms with it. You can step back to the previous reference map.
 - Keep-out areas. A room can be marked so the robot does not clean it and does not drive across it.
@@ -50,6 +50,8 @@ refresh_seconds: 5
 - Terms for golden map, live map, and rooms: [Concepts](docs/concepts.md).
 - Who talks to whom: [Architecture](docs/architecture.md).
 - Services, sensors, and driving to a room: [Home Assistant integration](docs/home-assistant.md).
-- Addon, GPU matcher, and tests: [Deployment](docs/deployment.md).
+- Docker brain, TLS, GPU, and tests: [Deployment](docs/deployment.md).
+- Match library (in-brain CUDA): [Match library](docs/gpu-match-service.md).
 - What not to publish: [Security](SECURITY.md).
 - How to send a change: [Contributing](CONTRIBUTING.md).
+

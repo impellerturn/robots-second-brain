@@ -18,3 +18,6 @@ Run the checks that match your change. The commands are in [Deployment](docs/dep
 Do not commit a personal floor plan, a live Home Assistant snapshot, or a secret. Those rules are in [Security](SECURITY.md).
 
 User-facing docs are in English. One page keeps one job. The reading map is in the [docs index](docs/README.md).
+
+Product shape for docs and PRs: **HACS integration + Docker brain**. Do not document the Supervisor addon as supported. Matching runs in the brain; do not revive a separate production match daemon. Follow [AGENTS.md](AGENTS.md) for where code belongs.
+

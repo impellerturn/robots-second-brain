@@ -1,58 +1,52 @@
-# GPU match service
+# Match library (`gpu_match_service/`)
 
-[Architecture](architecture.md) · [Docs home](README.md) · [Deployment](deployment.md)
+[Architecture](architecture.md) · [Deployment](deployment.md) · [Concepts](concepts.md)
 
-This HTTP service scores live walls against a golden map. The addon posts a job. The service returns a rigid transform and a confidence. Particle mode and grid mode are defined in [Concepts](concepts.md).
+This folder is the **in-process match engine** for the Docker brain. It scores live walls against a golden map (particle or grid). Production installs do **not** run a separate match HTTP daemon.
 
-It runs on a host with an NVIDIA GPU. CUDA is NVIDIA's library for that GPU. `force_cpu` runs the same match on the CPU, for a smoke test.
+The brain loads these modules when `match_backend=embedded` (default). NVIDIA CUDA is the normal path. Without CUDA the same code falls back to CPU — that path is **slow** and only a fallback. Wire a GPU before Live matching or scans.
 
-The service does not store Home Assistant state. It does not see Valetudo credentials. It sees pixel lists and match parameters.
+Particle and grid modes are defined in [Concepts](concepts.md).
 
 ```mermaid
 flowchart LR
-  valetudoHa["Valetudo_plus_HA"] --> integration["RSB_Integration"]
-  integration --> addon["RSB_Addon"]
-  addon --> gpu["GPU_matching_service"]
+  ha[HA_Integration] -->|HTTPS| brain[Docker_Brain]
+  brain -->|in_process| lib[gpu_match_service]
+  lib -->|CUDA_or_slow_CPU| result[Transform]
 ```
 
-## Run
+## What it sees
 
-On the GPU host, from the repo root:
+The library does not store Home Assistant state. It does not see Valetudo credentials. It sees pixel lists and match parameters.
 
-```bash
-python3 gpu_match_service/server.py
+## Library entry
+
+From the repo (also how the brain calls it):
+
+```python
+import sys
+from pathlib import Path
+sys.path.insert(0, str(Path("gpu_match_service").resolve()))
+from server import run_match
+result = run_match({
+    "pixel_size": 5,
+    "golden_walls": [[0, 0], [1, 0]],
+    "live_walls": [[0, 0], [1, 0]],
+    "mode": "particle",
+    "force_cpu": False,
+})
 ```
 
-`MAPMATCH_HOST` sets the bind address. `MAPMATCH_PORT` sets the port. The default port is `8090`.
+`force_cpu` is for smoke tests only. It is not a substitute for attaching a GPU.
 
-Health and the public-internet rule are in [Deployment](deployment.md).
+## Optional local HTTP (dev / benches only)
 
-## API
+`python3 gpu_match_service/server.py` can still expose HTTP for benches and katalog runs that set `RSB_MATCH_URL`. That is **not** the supported home deploy. Supported deploy: matching inside the brain container ([Deployment](deployment.md)).
 
-- `GET /health` reports that the process is up. `cuda_ok` is true when the kernels load.
-- `POST /v1/jobs` enqueues a match. Poll `GET /v1/jobs/{id}`.
-- `POST /v1/particle_match` and `POST /v1/match` are synchronous helpers for benches.
+Default bench port when you run the server yourself: `8090` (`MAPMATCH_PORT`).
 
-A typical health body:
+## Health (HTTP smoke only)
 
-```json
-{
-  "ok": true,
-  "cuda_ok": true,
-  "device": "CUDA device name"
-}
-```
-
-Smoke particle match:
-
-```bash
-curl -sS -X POST "$RSB_MATCH_URL/v1/particle_match" \
-  -H 'Content-Type: application/json' \
-  -d '{"pixel_size":5,"golden_walls":[[0,0],[1,0]],"live_walls":[[0,0],[1,0]],"mode":"particle","n_particles":200,"n_min":50,"max_rounds":5,"force_cpu":false}'
-```
-
-Point addon `match_url` and integration `gpu_match_url` at the service base URL.
-
-Bench fixtures live in `testdata/synthetic/`. A local copy can live in `testdata/private/`. Heavy tests need `RSB_MATCH_URL`. The bench script is `scripts/bench_bedroom_partial.py`.
+When the optional server is running, `GET /health` reports `cuda_ok`. If `cuda_ok` is false, you are on the slow CPU path.
 
 See [Security](../SECURITY.md).

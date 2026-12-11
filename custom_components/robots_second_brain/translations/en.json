@@ -1,9 +1,34 @@
 {
   "config": {
     "step": {
+      "intro": {
+        "title": "RobotsSecondBrain",
+        "description": "Start the Docker brain on a GPU host first (TLS + tokens). Map matching expects NVIDIA CUDA; CPU-only matching is slow. Deploy docs: {docs_deploy} — Compose: {docs_compose}. Floor plans stay in Home Assistant; the brain is replaceable."
+      },
+      "brain": {
+        "title": "Brain connection",
+        "description": "Use an https:// URL to the brain container. Access and bridge tokens must be at least 16 characters. Turn off SSL verify only for a private self-signed lab cert.",
+        "data": {
+          "addon_url": "Brain URL (https://host:8443)",
+          "addon_token": "Access token (Bearer)",
+          "bridge_token": "Bridge token",
+          "brain_verify_ssl": "Verify TLS certificate"
+        }
+      },
+      "valetudo": {
+        "title": "Valetudo asset",
+        "description": "Bind one Valetudo vacuum. Credentials stay in Home Assistant.",
+        "data": {
+          "name": "Name",
+          "vacuum_entity": "Vacuum entity",
+          "valetudo_host": "Valetudo host (IP or hostname)",
+          "valetudo_username": "Valetudo username",
+          "valetudo_password": "Valetudo password"
+        }
+      },
       "user": {
         "title": "RobotsSecondBrain",
-        "description": "Bind a Valetudo vacuum and its HTTP API. Matching and zone transforms run inside Home Assistant.",
+        "description": "Start the Docker brain, then continue.",
         "data": {
           "name": "Name",
           "vacuum_entity": "Vacuum entity",
@@ -15,7 +40,12 @@
     },
     "error": {
       "cannot_connect": "Could not reach Valetudo or authenticate",
-      "invalid_map": "Valetudo answered, but the map payload was unexpected"
+      "invalid_map": "Valetudo answered, but the map payload was unexpected",
+      "invalid_brain_url": "Enter a full http(s) brain URL",
+      "http_not_loopback": "Use https:// for non-localhost brain URLs",
+      "weak_token": "Access and bridge tokens must be at least 16 characters",
+      "brain_unreachable": "Could not reach the brain (TLS, URL, or network)",
+      "brain_not_ready": "Brain answered but is not ready"
     },
     "abort": {
       "already_configured": "This vacuum is already configured"
@@ -24,13 +54,16 @@
   "options": {
     "step": {
       "init": {
-        "title": "Match options",
+        "title": "Brain and match options",
         "data": {
+          "addon_url": "Brain URL (https://…)",
+          "addon_token": "Access token",
+          "bridge_token": "Bridge token",
+          "brain_verify_ssl": "Verify TLS certificate",
           "min_confidence_post": "Minimum confidence after mapping (workflow 1)",
           "min_confidence_early": "Minimum confidence for early abort (workflow 2)",
           "enable_early_match": "Enable mid-clean early match (workflow 2)",
-          "gpu_match_url": "GPU match service URL (empty = local CPU only)",
-          "gpu_match_mode": "GPU match mode (particle = wall-align filter, grid = fine sweep)"
+          "gpu_match_mode": "Match mode in the brain (particle = wall-align filter, grid = fine sweep)"
         }
       }
     }

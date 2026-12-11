@@ -112,34 +112,40 @@ async def _async_ensure_missions(hass: HomeAssistant) -> MissionManager:
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Set up from a config entry.
 
-    Addon is mandatory (F43 hard cutover). Missing URL or unreachable Addon →
-    ConfigEntryNotReady. There is no local-brain fallback.
+    Brain container is mandatory. Missing URL or unreachable brain →
+    ConfigEntryNotReady. Matching runs in the brain (GPU preferred).
     """
     from homeassistant.exceptions import ConfigEntryNotReady
+
+    from .const import CONF_BRAIN_VERIFY_SSL, DEFAULT_BRAIN_VERIFY_SSL
 
     merged = {**entry.data, **entry.options}
     addon_url = str(merged.get(CONF_ADDON_URL) or DEFAULT_ADDON_URL).strip()
     if not addon_url:
         raise ConfigEntryNotReady(
-            "Addon URL missing — RobotsSecondBrain requires the Addon (no local brain)"
+            "Brain URL missing — start the Docker brain and set its https URL"
         )
     addon_token = merged.get(CONF_ADDON_TOKEN)
+    if not str(addon_token or "").strip():
+        raise ConfigEntryNotReady("Brain access token missing")
+    verify_ssl = bool(merged.get(CONF_BRAIN_VERIFY_SSL, DEFAULT_BRAIN_VERIFY_SSL))
     session = async_get_clientsession(hass)
     addon = AddonClient(
         session,
         addon_url,
-        auth_token=str(addon_token) if addon_token else None,
-        # Warm/cold GPU rematch via Addon can take tens of seconds.
+        auth_token=str(addon_token),
+        # Warm/cold rematch in the brain can take tens of seconds.
         timeout_seconds=120.0,
+        verify_ssl=verify_ssl,
     )
     try:
         ready = await addon.health()
     except AddonClientError as err:
         raise ConfigEntryNotReady(
-            f"Addon unreachable at {addon_url}: {err}"
+            f"Brain unreachable at {addon_url}: {err}"
         ) from err
     if isinstance(ready, dict) and ready.get("ok") is False:
-        raise ConfigEntryNotReady(f"Addon not ready at {addon_url}: {ready}")
+        raise ConfigEntryNotReady(f"Brain not ready at {addon_url}: {ready}")
 
     await async_register_frontend(hass)
     if not hass.data.get(_WS_KEY):

@@ -8,7 +8,7 @@ This page is what moves. Time order is in [Sequence diagrams](sequences.md). Who
 
 Valetudo returns JSON maps. Layers hold `compressedPixels`. Entities hold the charger and the robot.
 
-The integration fetches the JSON for the bridge. The addon parses, matches, and routes. The structures stay `ValetudoMap` shaped. Walls, floor, and poses are in centimetres.
+The integration fetches the JSON for the bridge. The brain parses, matches, and routes. The structures stay `ValetudoMap` shaped. Walls, floor, and poses are in centimetres.
 
 ```mermaid
 flowchart LR
@@ -21,75 +21,39 @@ flowchart LR
   VM --> P[charger / robot cm]
 ```
 
-The GPU matcher receives wall pixels. It can also receive chargers, floor, and search knobs. Floor for routing and coverage is parsed in the addon from the raw map JSON the integration forwards.
+The brain match path receives wall pixels (and can receive chargers, floor, and search knobs). Floor for routing and coverage is parsed in the brain from the raw map JSON the integration forwards.
 
 ## Match payload
+
+Home Assistant does not POST to a standalone GPU job API. It asks the brain (`POST /v1/compute/match` or `ingest_live` with a wall payload). The brain runs the match library in-process.
 
 ```mermaid
 flowchart TB
   subgraph HA
     G[Golden ValetudoMap]
     L[Live ValetudoMap]
-    SER[gpu_match_client.walls_payload]
+    Store[HA Store]
   end
-  subgraph Body["JSON body"]
-    PS[pixel_size]
-    GW[golden_walls x,y]
-    LW[live_walls x,y]
-    CH[chargers cm]
-    MODE["mode: particle or grid"]
+  subgraph Brain
+    Comp["POST /v1/compute/match"]
+    Lib[gpu_match_service run_match]
   end
-  G --> SER
-  L --> SER
-  SER --> PS
-  SER --> GW
-  SER --> LW
-  SER --> CH
-  SER --> MODE
-  MODE --> HTTP["POST /v1/jobs"]
+  G --> Comp
+  L --> Comp
+  Comp --> Lib
+  Lib --> T[transform + confidence]
+  T --> Store
 ```
 
-## Score
+## Persistence
 
-A candidate is one shift and one rotation. The shift is `dx` and `dy`, in centimetres. The rotation is `theta`. The formula is in [Concepts](concepts.md). The matcher does four things.
-
-1. Take sampled golden wall points in centimetres.
-2. Rotate them by `theta` and add the shift.
-3. Test whether those points land on live wall pixels.
-4. Score both directions on a likelihood field. That field is the blurred wall map from [Concepts](concepts.md). Confidence is the lower of the two directions.
-
-```mermaid
-flowchart LR
-  GP[Golden wall samples] -->|R theta + t| LP[Predicted live pixels]
-  LP --> OCC{On live occupancy?}
-  OCC -->|hit rate| S[Score]
-```
-
-Grid mode tries the four wall angles, then a small window around the winner. Particle mode keeps thousands of particles and updates them. A particle is one guessed shift and rotation. The loop is in [Sequence diagrams](sequences.md).
-
-## Who reads the transform
-
-Later steps reuse a stored transform. They do not match again.
-
-```mermaid
-flowchart TB
-  T[MapTransform in coordinator]
-  T --> O[Overlay / robot-on-golden]
-  T --> Z[Room polygon to live rectangles]
-  T --> N[Navigate: plan on live, show on golden]
-  T --> M[Missions / zone samples]
-```
-
-`nonce` is the id Valetudo writes on the current map. A new `nonce` means the live session changed. With Live matching on, the integration sends that fingerprint to the addon. The addon decides the rematch. Otherwise you call match yourself, or you run a scan.
-
-## Where data lives
-
-| Data | Where |
+| Data | Where it lasts |
 | --- | --- |
-| Golden raw map, rooms, transform, workflow | HA store |
-| Previous golden map, one slot for revert | HA store |
-| Missions | Separate missions store under `hass.data` |
-| Live map | Fetched from Valetudo, not stored as golden |
-| Particle population | On the GPU host for that request |
+| Golden map, rooms, missions, transform | Home Assistant Store only |
+| Live rematch throttle / elites | Brain RAM for the process lifetime (ephemeral) |
+| Valetudo credentials | HA config entry |
+| Brain access / bridge tokens | Compose env + HA entry |
 
-The golden map is not written back to the robot.
+## Editor and card
+
+The card talks to Home Assistant over WebSocket. HA loads golden/rooms from the Store, may fetch live from Valetudo, and may ask the brain to rematch or compute. The brain never becomes the durable home for floor plans.

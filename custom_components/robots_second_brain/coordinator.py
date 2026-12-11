@@ -68,15 +68,12 @@ from .const import (
     DEFAULT_SESSION_DOCKED_AWAY_CM,
     DEFAULT_USERNAME,
     DOMAIN,
-    GPU_EDITOR_LIGHT_TIMEOUT_S,
-    GPU_GRID_TIMEOUT_S,
-    GPU_PARTICLE_TIMEOUT_S,
     MATCH_LOCK_WAIT_S,
     STORAGE_KEY,
     STORAGE_VERSION,
 )
 from .addon_client import AddonClientError
-from .gpu_match_client import async_match_via_gpu, transform_from_result, walls_payload
+from .gpu_match_client import transform_from_result, walls_payload
 from .map_io import ValetudoMap, parse_map
 from .navigation import NoPathError
 from .session_fsm import AssetSessionController, SessionTransitionError
@@ -251,12 +248,13 @@ class MapMatcherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         *,
         editor_light: bool = False,
     ) -> MapTransform:
-        """Prefer GPU HTTP match (non-blocking); fall back to local CPU matcher.
+        """Match via the brain (CUDA preferred there; CPU path is slow).
 
         Only one match runs at a time (``_match_lock``). Waiters give up after
-        ``MATCH_LOCK_WAIT_S`` so a stuck GPU cannot block the UI forever.
+        ``MATCH_LOCK_WAIT_S`` so a stuck match cannot block the UI forever.
         Particle defaults match prod bench (~3 s at N=800, σ=1.0).
-        ``editor_light`` skips heavy CPU fallback so card rematch cannot stall HA.
+        ``editor_light`` is accepted for call-site compatibility; the brain owns
+        timeouts — HA does not fall back to a local CPU matcher.
         """
         try:
             await asyncio.wait_for(
@@ -281,71 +279,37 @@ class MapMatcherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         *,
         editor_light: bool = False,
     ) -> MapTransform:
-        url = self.gpu_match_url
-        if url:
-            try:
-                mode = self.gpu_match_mode
-                match_kwargs: dict[str, Any] = {"mode": mode}
-                if mode == "particle":
-                    timeout_s = (
-                        GPU_EDITOR_LIGHT_TIMEOUT_S
-                        if editor_light
-                        else GPU_PARTICLE_TIMEOUT_S
-                    )
-                    match_kwargs.update(
-                        {
-                            "n_particles": DEFAULT_PARTICLE_N_PARTICLES,
-                            "n_min": DEFAULT_PARTICLE_N_MIN,
-                            "max_rounds": DEFAULT_PARTICLE_MAX_ROUNDS,
-                            "score_mode": DEFAULT_PARTICLE_SCORE_MODE,
-                            "lf_sigma_px": DEFAULT_LF_SIGMA_PX,
-                        }
-                    )
-                else:
-                    timeout_s = GPU_GRID_TIMEOUT_S
-                transform, meta = await async_match_via_gpu(
-                    async_get_clientsession(self.hass),
-                    url,
-                    golden,
-                    live,
-                    timeout_s=timeout_s,
-                    **match_kwargs,
-                )
-                _LOGGER.debug(
-                    "GPU match ok mode=%s backend=%s conf=%.3f elapsed_ms=%s",
-                    meta.get("mode") or mode,
-                    meta.get("backend"),
-                    transform.confidence,
-                    meta.get("elapsed_ms"),
-                )
-                return transform
-            except Exception as err:  # noqa: BLE001 — network/schema → CPU
-                if editor_light:
-                    _LOGGER.warning(
-                        "GPU editor rematch failed (%s) — skipping CPU fallback",
-                        err,
-                    )
-                    raise
-                _LOGGER.warning(
-                    "GPU match unavailable (%s) — asking the addon",
-                    err,
-                )
-        if self._brain_ready():
-            data = await self.addon_client.compute(
-                "match",
-                {"golden": golden.raw, "live": live.raw},
+        """Match only via the brain container (CUDA preferred there; CPU is slow)."""
+        del editor_light  # Brain owns timeouts; HA does not call a separate GPU URL.
+        if not self._brain_ready():
+            raise ValetudoApiError(
+                "Brain erforderlich — ohne erreichbares Hirn startet RobotsSecondBrain nicht."
             )
-            if not data.get("ok", False):
-                raise ValetudoApiError(str(data.get("error") or "addon match failed"))
-            saved = data["transform"]
-            return MapTransform(
-                dx_cm=float(saved["dx_cm"]),
-                dy_cm=float(saved["dy_cm"]),
-                theta_rad=float(saved["theta_rad"]),
-                confidence=float(saved["confidence"]),
+        mode = self.gpu_match_mode
+        body: dict[str, Any] = {
+            "golden": golden.raw,
+            "live": live.raw,
+            "mode": mode,
+        }
+        if mode == "particle":
+            body.update(
+                {
+                    "n_particles": DEFAULT_PARTICLE_N_PARTICLES,
+                    "n_min": DEFAULT_PARTICLE_N_MIN,
+                    "max_rounds": DEFAULT_PARTICLE_MAX_ROUNDS,
+                    "score_mode": DEFAULT_PARTICLE_SCORE_MODE,
+                    "lf_sigma_px": DEFAULT_LF_SIGMA_PX,
+                }
             )
-        raise ValetudoApiError(
-            "Addon erforderlich — ohne Addon startet RobotsSecondBrain nicht."
+        data = await self.addon_client.compute("match", body)
+        if not data.get("ok", False):
+            raise ValetudoApiError(str(data.get("error") or "brain match failed"))
+        saved = data["transform"]
+        return MapTransform(
+            dx_cm=float(saved["dx_cm"]),
+            dy_cm=float(saved["dy_cm"]),
+            theta_rad=float(saved["theta_rad"]),
+            confidence=float(saved["confidence"]),
         )
 
     async def async_load(self) -> None:

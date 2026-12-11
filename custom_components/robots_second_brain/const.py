@@ -12,20 +12,22 @@ CONF_VALETUDO_PASSWORD = "valetudo_password"
 CONF_MIN_CONFIDENCE_POST = "min_confidence_post"
 CONF_MIN_CONFIDENCE_EARLY = "min_confidence_early"
 CONF_ENABLE_EARLY_MATCH = "enable_early_match"
-CONF_GPU_MATCH_URL = "gpu_match_url"
+CONF_GPU_MATCH_URL = "gpu_match_url"  # deprecated; matching runs in the brain
 CONF_GPU_MATCH_MODE = "gpu_match_mode"
-# Addon is mandatory (F43 hard cutover). No dual-mode option; no in-process brain.
-CONF_ADDON_URL = "addon_url"
+# Brain container is mandatory (Docker). HA does not embed the matcher.
+CONF_ADDON_URL = "addon_url"  # brain base URL (https://…)
 CONF_ADDON_TOKEN = "addon_token"
 CONF_BRIDGE_TOKEN = "bridge_token"
-DEFAULT_ADDON_URL = "http://127.0.0.1:8099"
+CONF_BRAIN_VERIFY_SSL = "brain_verify_ssl"
+DEFAULT_ADDON_URL = "https://127.0.0.1:8443"
+DEFAULT_BRAIN_VERIFY_SSL = True
 
 DEFAULT_USERNAME = "valetudo"
 # Gate for Overlay / Anfahren / Putzen / ensure_match (user: 60% reicht).
 DEFAULT_MIN_CONFIDENCE_POST = 0.60
 DEFAULT_MIN_CONFIDENCE_EARLY = 0.85
 DEFAULT_ENABLE_EARLY_MATCH = True
-# Empty disables the remote GPU match path until the operator sets gpu_match_url.
+# Deprecated: HA no longer calls a separate GPU match URL.
 DEFAULT_GPU_MATCH_URL = ""
 # "particle" = F27 filter (φ piled on 0/90/180/270); "grid" = F26 cardinal+fine sweep.
 DEFAULT_GPU_MATCH_MODE = "particle"

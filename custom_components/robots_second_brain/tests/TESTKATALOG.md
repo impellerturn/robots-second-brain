@@ -44,8 +44,8 @@ Beispiel: `F06-G01` = Feature 06 Zone Anfahren, erster Gut-Fall.
 | F40 | RobotIO (Domain-Roboter-Schnittstelle für rsb_core) |
 | F41 | Robot-Bridge Integration ↔ Addon |
 | F42 | Addon Command-/State-/Editor-API + Match-Backend |
-| F43 | Thin Integration Proxy (Services/WS → Addon, Valetudo-Executor; kein local brain) |
-| F44 | Live-Match-Throttle / Warm-Start (X/Y/Z-Gate, Eliten, Early-Stop; Addon-Hirn) |
+| F43 | Thin Integration Proxy (Services/WS → Docker-Hirn, Valetudo-Executor; kein local brain) |
+| F44 | Live-Match-Throttle / Warm-Start (X/Y/Z-Gate, Eliten, Early-Stop; Docker-Hirn) |
 | F45 | Dynamische Zonenabdeckung (Fusionskarte, raumweiser Planer, Abschlussprüfung) |
 | F46 | Golden-Backbone + Live-Tür-Probe (Approach/Push, Sticky, kein Plan↔Fail-Loop) |
 | F47 | Session-Integrität nach manuellem Tragen (Dock/Pose-Check → Transform leeren → F11) |
@@ -1257,9 +1257,9 @@ Räume können als Verbotszone markiert werden (z. B. Dusche, Treppe). Sie ers
 
 ---
 
-## F26 — GPU-Scan-Match (optionaler Match-HTTP-Dienst)
+## F26 — GPU-Scan-Match (Library im Hirn; HTTP nur Bench)
 
-Live↔Golden-Matching läuft optional als HTTP-Dienst (`gpu_match_service/`). Ein ausdrücklicher Match geht von Home Assistant per HTTP **non-blocking** an die GPU (Job anlegen, pollen, Event-Loop nicht blockieren). Fällt der GPU-Dienst aus, übernimmt das Addon (`POST /v1/compute/match`, CPU im Addon-Container). In der Integration gibt es keinen Matcher. Schwere Fälle brauchen `RSB_MATCH_URL` (sonst Skip).
+Live↔Golden-Matching läuft **im Docker-Hirn** über die Library `gpu_match_service/` (CUDA Normalfall; CPU bewusst langsam). Home Assistant ruft nur noch das Hirn (`POST /v1/compute/match` / `ingest_live`), keinen separaten Match-Dienst. In der Integration gibt es keinen Matcher. Schwere Bench-/Katalog-Fälle dürfen optional `RSB_MATCH_URL` gegen einen lokalen HTTP-Smoke-Server nutzen (sonst Skip) — das ist kein Produkt-Deploy.
 
 ### Gut-Fälle (10)
 
@@ -1278,14 +1278,14 @@ Live↔Golden-Matching läuft optional als HTTP-Dienst (`gpu_match_service/`). E
 
 1. **F26-S01** Leere Wandlisten → klarer 4xx/Fehler, kein Crash.
 2. **F26-S02** pixelSize Golden ≠ Live → Validierungsfehler.
-3. **F26-S03** GPU-Dienst unreachable → HA loggt Warning und fragt das Addon (`/v1/compute/match`). Kein `match_maps` im HA-Prozess.
+3. **F26-S03** Hirn unreachable → Integration not ready / Match-Fehler. Kein `match_maps` im HA-Prozess.
 4. **F26-S04** Job-Timeout → Job-Status `failed` / HA bricht await mit Fehler ab (kein Hang).
 5. **F26-S05** Unbekannte `job_id` → 404.
 6. **F26-S06** Kaputter JSON-Body → 400.
 7. **F26-S07** CUDA-Init fehlgeschlagen → `backend=cpu` Fallback im Dienst oder 503 mit klarer Meldung.
 8. **F26-S08** Extrem große Kandidatenzahl → geklemmt / Timeout, kein OOM-Crash der VM.
 9. **F26-S09** Parallel zweiter Match während Job läuft → queue/serialisiert (eine GPU); HA `_match_lock` startet keinen zweiten Match, bevor der erste fertig ist, wartet aber höchstens `MATCH_LOCK_WAIT_S`.
-10. **F26-S10** HA ohne konfigurierte GPU-URL → Match nur über das Addon. Ohne Addon startet die Integration nicht.
+10. **F26-S10** HA ohne Hirn-URL/Token → Integration startet nicht. Match nur über das Hirn.
 11. **F26-S11** Match-HTTP unerreichbar → Addon-Match, kein Matcher in HA.
 12. **F26-S12** Job cancelled / Server-Stop mitten im Lauf → sauberer Fehlerstatus.
 13. **F26-S13** Occupancy-Grid zu groß → bbox-Clamp / Fehler statt Speicher-Exzess.
@@ -1297,9 +1297,9 @@ Live↔Golden-Matching läuft optional als HTTP-Dienst (`gpu_match_service/`). E
 19. **F26-S19** systemd-Restart des Match-Dienstes lässt `:8080`-Motion unberührt.
 20. **F26-S20** Ungültige Anker-Koordinaten → Fallback BBox / Fehler dokumentiert.
 21. **F26-S21** HTTP-Methode falsch (GET auf `/v1/match`) → 405.
-22. **F26-S22** Response-Schema-Bruch (fehlendes dx) → HA-Client verwirft das GPU-Ergebnis und fragt das Addon oder meldet den Fehler.
+22. **F26-S22** Response-Schema-Bruch (fehlendes dx) → HA verwirft das Hirn-Ergebnis und meldet den Fehler.
 23. **F26-S23** Sehr lange Request-Body → Limit / 413.
-24. **F26-S24** GPU-VM aus → Addon-Match; die Card bleibt bedienbar, solange das Addon läuft. Ohne Addon lädt die Integration nicht.
+24. **F26-S24** Hirn aus → Integration lädt nicht / Match fehlschlägt. Card ohne Hirn nicht produktiv nutzbar.
 25. **F26-S25** Concurrent Card-Poll triggert keinen GPU-Match (Editor-Auto-Rematch bleibt aus).
 
 ### Abdeckung
@@ -1364,7 +1364,7 @@ uniform. HA serialisiert Matches (`_match_lock`) und bricht Warten/Jobs ab
 22. **F27-S22** Body > `MAX_BODY_BYTES` → HTTP 400.
 23. **F27-S23** GPU-Host weg (`ClientError`) → Fehler am Client. Der CPU-Matcher bleibt im Addon-Paket (`rsb_core.brain.matcher`) nutzbar, nicht im HA-Prozess.
 24. **F27-S24** `cardinal_bias=0` → keine Kardinal-Häufung; Bias=1 + noise=0 → exakter Kardinal.
-25. **F27-S25** `EDITOR_AUTO_REMATCH` default aus; Default-Mode `particle`; Prod-Defaults N=800 / σ=1.0 / Likelihood; Confidence live→golden (+ Floor), ohne hartes Visibility-Nullsetzen. Live-Matching entscheidet das Addon (`ingest_live`); `_match_lock` + Timeouts; `editor_light` startet bei GPU-Fehler keinen schweren Addon-Match; Multi-Dock-Anker / Translations-Gitter.
+25. **F27-S25** `EDITOR_AUTO_REMATCH` default aus; Default-Mode `particle`; Prod-Defaults N=800 / σ=1.0 / Likelihood; Confidence live→golden (+ Floor), ohne hartes Visibility-Nullsetzen. Live-Matching entscheidet das Hirn (`ingest_live` / `compute("match")`); kein lokaler CPU-Fallback in HA; `_match_lock` + Timeouts; Multi-Dock-Anker / Translations-Gitter.
 
 ### Abdeckung
 
@@ -2152,9 +2152,9 @@ Die Robot-Bridge ist der langlebige Kanal zwischen dünner HA-Integration und Ad
 ---
 
 
-## F42 — Addon Command-/State-/Editor-API
+## F42 — Hirn Command-/State-/Editor-API
 
-Das Supervisor-Addon exponiert die Hirn-API: User-Commands (Navigation, Missionen, Rooms, Match), State- und Editor-Endpoints sowie Match-Orchestrierung. `match_backend` ist `remote` (VSD) oder `embedded`. Keine Valetudo-Secrets in der Addon-Config. Persistenz (Golden/Räume/Missionen) liegt im Addon-Volume.
+Das Docker-Hirn exponiert die API: User-Commands (Navigation, Missionen, Rooms, Match), State- und Editor-Endpoints sowie Match-Orchestrierung. Default `match_backend=embedded` (CUDA im Prozess; CPU langsam). `remote` nur Legacy/Bench. Keine Valetudo-Secrets in der Hirn-Config. **Keine Disk-Persistenz** für Golden/Räume/Missionen — Dauerzustand nur im HA Store.
 
 ### Gut-Fälle (10)
 
@@ -2163,10 +2163,10 @@ Das Supervisor-Addon exponiert die Hirn-API: User-Commands (Navigation, Missione
 3. **F42-G03** `POST /v1/commands/cancel_navigation` bricht ab und fordert Motion-Clear über Bridge.
 4. **F42-G04** `GET /v1/state` liefert session/navigation/match/voice-Felder.
 5. **F42-G05** `GET /v1/editor` liefert Card-kompatibles Editor-Payload (Maps, Rooms, Progress).
-6. **F42-G06** `match_backend=remote` ruft konfigurierte Match-URL per HTTP auf.
-7. **F42-G07** Golden speichern über Command persistiert auf Addon-Volume atomar.
-8. **F42-G08** Health/Ready-Endpoint meldet ok wenn Bridge connected und Storage writable.
-9. **F42-G09** Option `match_mode` particle|grid wird an Match-Client durchgereicht.
+6. **F42-G06** `match_backend=remote` ruft konfigurierte Match-URL per HTTP auf (Legacy/Bench).
+7. **F42-G07** Golden-Command hält nur RAM; `persisted=false`, keine `golden.json` auf Disk.
+8. **F42-G08** Health/Ready ok bei Bridge connected; `stateless=true`, kein Storage-Zwang.
+9. **F42-G09** Option `match_mode` particle|grid wird an Match durchgereicht.
 10. **F42-G10** Mehrere sequentielle Commands: Cancel vor neuem Navigate (Retarget-Semantik).
 
 ### Schlecht-Fälle (25)
@@ -2174,13 +2174,13 @@ Das Supervisor-Addon exponiert die Hirn-API: User-Commands (Navigation, Missione
 1. **F42-S01** Command ohne Bridge-Connection → 503/Fehler, keine stille No-Op-Nav.
 2. **F42-S02** Ungültiger JSON-Body → 400.
 3. **F42-S03** Unbekannter Command-Pfad → 404.
-4. **F42-S04** Match-URL unerreichbar → State zeigt Match-Fehler, Session fail sichtbar.
-5. **F42-S05** Valetudo-Secret in Addon-Config-Schema verboten (Config-Validierung).
-6. **F42-S06** Atomic Golden-Save: Crash mid-write lässt Previous intakt (Temp+Replace).
+4. **F42-S04** Match-URL unerreichbar (remote) → State zeigt Match-Fehler, Session fail sichtbar.
+5. **F42-S05** Valetudo-Secret in Hirn-Config-Schema verboten (Config-Validierung).
+6. **F42-S06** Golden-Command schreibt keine Disk-Datei; zweiter Save ersetzt nur RAM.
 7. **F42-S07** Editor ohne Live-Map (Bridge get_map fail) → Payload mit Fehlerfeld, HTTP 200 oder 502 dokumentiert.
 8. **F42-S08** Doppel-Start Mission → zweite abgelehnt oder ersetzt, kein paralleler Doppel-Clean.
 9. **F42-S09** Negatives refresh/interval in Config → Reject bei Start.
-10. **F42-S10** Volume read-only → Ready fail, klarer Log.
+10. **F42-S10** Fehlendes/leeres `auth_token` → Config-Validierung fehlgeschlagen (Token immer Pflicht).
 11. **F42-S11** Embedded-Match ohne CUDA → Fallback CPU oder klarer Fehler (kein Hang).
 12. **F42-S12** Command-Token fehlt/falsch → 401.
 13. **F42-S13** Zu großer Room-Polygon-Payload → 413/400.
@@ -2189,9 +2189,9 @@ Das Supervisor-Addon exponiert die Hirn-API: User-Commands (Navigation, Missione
 16. **F42-S16** navigate_to_room unbekannter Raum → Fehler mit Raum-ID.
 17. **F42-S17** Concurrent editor GET während Golden-Update → konsistenter Snapshot.
 18. **F42-S18** Match remote Timeout → Retry-Policy dokumentiert, State aktualisiert.
-19. **F42-S19** Addon startet ohne match_url bei remote → Config-Fehler beim Boot.
+19. **F42-S19** Hirn startet ohne match_url bei remote → Config-Fehler beim Boot.
 20. **F42-S20** HTTP-Methode GET auf Command-POST-Pfad → 405.
-21. **F42-S21** CORS/Bind nur localhost/Supervisor-Netz — kein offenes 0.0.0.0 ohne Auth (Config-Test).
+21. **F42-S21** `auth_token`/`bridge_token` fehlen → Validate-Fehler (auch auf Loopback).
 22. **F42-S22** Persistenz-Pfad Escape (`../`) in Asset-Namen → rejected.
 23. **F42-S23** Voice-Status-Felder im State analog F38.
 24. **F42-S24** Paket/Modul für Addon-API-Contract-Tests importierbar ohne Supervisor.
@@ -2208,7 +2208,7 @@ Das Supervisor-Addon exponiert die Hirn-API: User-Commands (Navigation, Missione
 
 ## F43 — Thin Integration Proxy (HA-Hände, hard cutover)
 
-Die HA-Integration ist dünn und **ohne Hirn-Quelltext**: kein `brain_mode`, keine Dateien für Wegsuche, Matcher, Zonenplaner, Golden-Update, Editor-Rechnung oder Zonenabdeckung. Diese Rechnung ist `POST /v1/compute/…` ans Addon. Warten auf Valetudo (Fahrt, Mission, Suchfahrt) bleibt hier. Valetudo-HTTP bleibt ausschließlich hier. Fehlendes Addon: die Integration lädt nicht, ein späterer Compute-Aufruf bricht sichtbar ab. Die Card spricht weiter nur HA WS/Services.
+Die HA-Integration ist dünn und **ohne Hirn-Quelltext**: kein `brain_mode`, keine Dateien für Wegsuche, Matcher, Zonenplaner, Golden-Update, Editor-Rechnung oder Zonenabdeckung. Diese Rechnung ist `POST /v1/compute/…` ans **Docker-Hirn** (HTTPS + Token). Warten auf Valetudo (Fahrt, Mission, Suchfahrt) bleibt hier. Valetudo-HTTP bleibt ausschließlich hier. Fehlendes Hirn: die Integration lädt nicht. Die Card spricht weiter nur HA WS/Services. Dauerpersistenz nur im HA Store.
 
 ### Gut-Fälle (10)
 
@@ -2259,7 +2259,7 @@ Die HA-Integration ist dünn und **ohne Hirn-Quelltext**: kein `brain_mode`, kei
 
 ---
 
-## F44 — Live-Match-Throttle / Warm-Start (Addon-Hirn)
+## F44 — Live-Match-Throttle / Warm-Start (Docker-Hirn)
 
 Rematch nur bei X/Y/Z-Deltas (Pfad / neue Wände / neue Freifläche), nicht bei bloßer Live-`nonce`. Warm-Start mit `init_poses` (Eliten), Early-Stop, Eliten-Cache und Fingerprint leben in `rsb_core.match_throttle.MatchOrchestrator` (Addon). GPU liefert `elites` und akzeptiert `init_poses`. HA rematcht nie selbst. Schwere Particle-Tests → `$RSB_MATCH_URL`.
 

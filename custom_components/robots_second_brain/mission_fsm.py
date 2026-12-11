@@ -32,7 +32,7 @@ _HEADLINES = {
     "idle": "Keine Mission",
     "planning": "Mission wird geplant…",
     "dispatching": "Arbeit wird verteilt…",
-    "running": "Mission läuft…",
+    "running": "Mission running…",
     "replanning": "Mission wird umgeplant…",
     "waiting_capacity": "Warte auf freies/geladenes Asset…",
     "finalizing": "Mission wird abgeschlossen…",
@@ -412,7 +412,7 @@ class MissionRunController:
         if self.last_error:
             return self.last_error
         if self.phase == "waiting_capacity":
-            return "Kein fähiges freies Asset — Arbeit zurückgestellt"
+            return "No capable free asset — work deferred"
         parts = [
             f"{counts.get('done', 0)} fertig",
             f"{counts.get('pending', 0) + counts.get('deferred', 0)} offen",

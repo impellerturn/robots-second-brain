@@ -1,4 +1,4 @@
-"""F08 + F11 — weak match triggers freepace scan before Anfahren/Putzen."""
+"""F08 + F11 — weak match triggers freespace scan before approach/clean."""
 
 from __future__ import annotations
 
@@ -40,7 +40,7 @@ async def test_f08_g01_ensure_match_skips_scan_when_already_good(
 async def test_f08_g02_ensure_match_reuses_good_match_when_nonce_stale(
     hass: HomeAssistant, e2e_coord, golden_raw
 ) -> None:
-    """F08-G02 — good confidence + stale nonce must NOT rematch (Anfahren)."""
+    """F08-G02 — good confidence + stale nonce must NOT rematch (approach)."""
     coord, _api, _entry = e2e_coord
     await seed_golden(coord, _api, golden_raw)
     good = MapTransform(0.0, 0.0, 0.0, 0.77)

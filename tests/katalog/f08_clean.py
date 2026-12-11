@@ -8,7 +8,7 @@ from robots_second_brain.transform import MapTransform
 from tests.fakes import FakeValetudoApi
 
 def _room():
-    return Room("buero","Büro",[[1800,2100],[2100,2100],[2100,2400],[1800,2400]], iterations=2)
+    return Room("buero","Office",[[1800,2100],[2100,2100],[2100,2400],[1800,2400]], iterations=2)
 
 @case("F08-G01")
 def _(ctx):
@@ -136,7 +136,7 @@ def _(ctx):
     assert is_returning_to_station("docking", "")
     assert is_returning_to_station("going", "home")
     # HA UI label for the same Valetudo status.
-    assert is_returning_to_station("Rückkehr zur Ladestation", "")
+    assert is_returning_to_station("Returning to dock", "")
     assert not is_returning_to_station("cleaning", "zone")
     # Mid-zone must not look like a dock return while zone flag is set.
     assert is_onboard_zone_cleaning("cleaning", "zone")

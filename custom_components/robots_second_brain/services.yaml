@@ -61,7 +61,7 @@ set_rooms:
         List of rooms. Prefer polygon: [[x,y],...]. Converted to one loose robot
         rectangle (AABB + slack_cm ≤ 50). Exact outline matching is not required.
       example: >
-        [{"name":"buero","label":"Büro","polygon":[[1800,2100],[2100,2100],[2100,2400],[1850,2450]],"slack_cm":50,"iterations":1}]
+        [{"name":"office","label":"Office","polygon":[[1800,2100],[2100,2100],[2100,2400],[1850,2450]],"slack_cm":50,"iterations":1}]
       selector:
         object:
 
@@ -81,7 +81,7 @@ upsert_room:
         text:
     label:
       name: Label
-      example: Büro
+      example: Office
       selector:
         text:
     polygon:
@@ -218,8 +218,8 @@ navigate_to_point:
 cancel_navigation:
   name: Cancel navigation
   description: >-
-    Bricht Navigation/Scan sofort ab und hält den Sauger an. Auf dem V1 folgt
-    bei Bedarf Pause, damit er nicht weiter zum letzten GoTo-Ziel fährt.
+    Abort navigation/scan immediately and stop the vacuum. On V1 a pause may
+    follow so it does not keep driving to the last GoTo target.
   fields:
     config_entry_id:
       name: Config entry
@@ -227,35 +227,35 @@ cancel_navigation:
         text:
 
 return_to_dock:
-  name: Zurück zur Ladestation
+  name: Return to dock
   description: >-
-    Führt den Sauger zu bis zu vier Freifläche-Punkten 40 cm um die Dock-Pose
-    (Live-Charger, sonst Golden per Match). Sobald Valetudo das Dock auf der
-    Livekarte sieht und der Abstand ≤2 m ist, folgt natives „home“. Bleibt das
-    Dock nach der Suchfahrt unsichtbar, endet der Lauf mit Fail — ohne weiteres
-    Ziellosfahren. Abbrechen unterbricht auch eine laufende Heimfahrt (V1 ggf. Pause).
+    Drive the vacuum to up to four free-floor points 40 cm around the dock pose
+    (live charger, otherwise golden via match). Once Valetudo sees the dock on
+    the live map and distance is ≤2 m, issue native "home". If the dock stays
+    invisible after the scan run, the attempt fails — no further aimless driving.
+    Cancel also interrupts an in-progress home run (V1 may pause).
   fields:
     config_entry_id:
-      name: Config-Eintrag
-      description: Optional bei mehreren Robotern.
+      name: Config entry
+      description: Optional when multiple robots exist.
       selector:
         text:
 
 pause_action:
   name: Pause
-  description: Pausiert laufende Navigation, Scan oder Reinigung (Voice / Assist).
+  description: Pause running navigation, scan, or cleaning (Voice / Assist).
   fields:
     config_entry_id:
-      name: Config-Eintrag
+      name: Config entry
       selector:
         text:
 
 resume_action:
-  name: Fortsetzen
-  description: Setzt eine pausierte Navigation, Scan oder Reinigung fort.
+  name: Resume
+  description: Resume paused navigation, scan, or cleaning.
   fields:
     config_entry_id:
-      name: Config-Eintrag
+      name: Config entry
       selector:
         text:
 
@@ -274,9 +274,9 @@ clean_rooms:
     rooms:
       name: Rooms
       description: >-
-        Raum-IDs oder Anzeigenamen (Groß/Klein egal). Leer = alle Räume.
-        Etagen-Aliase („oben“) bitte in Assist/Skripten auflösen.
-      example: '["buero", "Flur"]'
+        Room IDs or display labels (case-insensitive). Empty = all rooms.
+        Floor aliases belong in Assist/scripts, not here.
+      example: '["office", "hallway"]'
       selector:
         text:
           multiple: true

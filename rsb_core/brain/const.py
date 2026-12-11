@@ -21,7 +21,7 @@ CONF_BRIDGE_TOKEN = "bridge_token"
 DEFAULT_ADDON_URL = "http://127.0.0.1:8099"
 
 DEFAULT_USERNAME = "valetudo"
-# Gate for Overlay / Anfahren / Putzen / ensure_match (user: 60% reicht).
+# Gate for overlay / approach / clean / ensure_match (user: 60% is enough).
 DEFAULT_MIN_CONFIDENCE_POST = 0.60
 DEFAULT_MIN_CONFIDENCE_EARLY = 0.85
 DEFAULT_ENABLE_EARLY_MATCH = True
@@ -112,7 +112,7 @@ DEFAULT_GOTO_MIN_SPACING_CM = 70.0
 # Collapse near-collinear A* stairs if the straight chord stays on floor.
 DEFAULT_PATH_SIMPLIFY_EPSILON_CM = 10.0
 DEFAULT_GOTO_ARRIVAL_CM = 45.0
-# Room Anfahren: geometric/walkable room centre; arrived within this radius, then zones.
+# Room approach: geometric/walkable room centre; arrived within this radius, then zones.
 DEFAULT_ROOM_CENTER_ARRIVAL_CM = 150.0
 # Back-compat alias (older katalog / callers).
 DEFAULT_ZONE_CENTER_ARRIVAL_CM = DEFAULT_ROOM_CENTER_ARRIVAL_CM

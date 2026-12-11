@@ -574,7 +574,7 @@ class RobotsSecondBrainCard extends HTMLElement {
     this._dragVertex = null;
     this._editVertex = null;
     this._unsavedRoomEdit = false;
-    this._forbiddenDraft = null; // { name, value } until „Raum speichern“
+    this._forbiddenDraft = null; // { name, value } until "Save room"
     this._sideTab = "map"; // F34-G02: Karte is the default main area
     this._historyAutoApplied = false; // F34-G08: auto-show last run once
     this._zoneDebug = false; // driven by dashboard switch / config.zone_debug_entity
@@ -672,7 +672,7 @@ class RobotsSecondBrainCard extends HTMLElement {
 
   async _refresh({ silent = false } = {}) {
     try {
-      // Unsaved polygon edits live only in the card until „Raum speichern“.
+      // Unsaved polygon edits live only in the card until "Save room".
       const holdRooms = this._unsavedRoomEdit
         ? this._cloneRooms(this._payload?.rooms)
         : null;
@@ -806,7 +806,7 @@ class RobotsSecondBrainCard extends HTMLElement {
   }
 
   _historyTrackVisible() {
-    // Historie-Spur nur unter Missionen (F34-G08) — nicht auf Live/Karte/Räume.
+    // History track only under Missions (F34-G08) — not on Live/Map/Rooms.
     return (
       (this._sideTab || "map") === "mission" &&
       !!this._historyPreview &&
@@ -850,7 +850,7 @@ class RobotsSecondBrainCard extends HTMLElement {
     const p = this._payload;
     if (!p) return null;
     // Historie liefert nur die Spur — nie die Basiskarte (F34-G08/G09).
-    // Overlay = Referenzkarte (+ Live-Wände), nicht Historie-fusion_view.
+    // Overlay = reference map (+ live walls), not history fusion_view.
     if (this._viewMode === "live") return p.live || null;
     if (this._viewMode === "golden_update") {
       return p.golden_update || (!p.has_golden ? p.live : null) || null;
@@ -1125,7 +1125,7 @@ class RobotsSecondBrainCard extends HTMLElement {
     for (const name of ["map", "room", "mission"]) {
       root.getElementById(`tab-${name}`).addEventListener("click", () => {
         this._sideTab = name;
-        // Missionsansicht: Overlay (nicht Fusion) — Live/Referenzkarte ausgrauen.
+        // Mission view: overlay (not fusion) — grey out live/reference map.
         if (name === "mission" && this._viewMode !== "overlay") {
           const p = this._payload;
           if (p?.live_on_golden || p?.has_golden) {
@@ -1668,7 +1668,7 @@ class RobotsSecondBrainCard extends HTMLElement {
     };
 
     const missionLocks = this._missionViewLocksLiveGolden();
-    // Overlay = Live auf Referenz. Historie-fusion_view zählt nicht als Overlay-Daten.
+    // Overlay = live on reference. History fusion_view does not count as overlay data.
     const overlayAvailable = missionLocks
       ? !!(p.live_on_golden || p.has_golden)
       : !!p.live_on_golden;
@@ -1684,7 +1684,7 @@ class RobotsSecondBrainCard extends HTMLElement {
         this._draft = [];
         this._selected = null;
       }
-      // Fusion (Update-Vorschau) ist nur unter Räume — GoTo dort aus (F32-S07).
+      // Fusion (update preview) is only under Rooms — GoTo off there (F32-S07).
       if (mode === "golden_update" && this._mode === "goto") {
         this._mode = "view";
       }
@@ -1718,8 +1718,8 @@ class RobotsSecondBrainCard extends HTMLElement {
           !overlayAvailable
         )
       );
-      // Echte Fusion (Kartenupdate) sitzt nur in der Räume-Buttonliste (F32/F34-S16),
-      // damit unter der Karte immer nur Live / Referenzkarte / Overlay stehen.
+      // Real fusion (map update) lives only in the Rooms button list (F32/F34-S16),
+      // so the map tab only ever shows Live / Reference / Overlay.
       const caption = document.createElement("div");
       caption.className = "view-caption";
       caption.id = "viewcaption";
@@ -1878,7 +1878,7 @@ class RobotsSecondBrainCard extends HTMLElement {
       );
     }
 
-    // --- Räume panel ---
+    // --- Rooms panel ---
     footer.append(
       heading(this._t("headingRooms")),
       btn(
@@ -1998,7 +1998,7 @@ class RobotsSecondBrainCard extends HTMLElement {
         // Stop Lovelace from swallowing the click; always resolve room by name
         // (silent refresh replaces room objects — a closed-over ref goes stale).
         forbiddenCb.addEventListener("click", (e) => e.stopPropagation());
-        // F34-G06 / F34-S09: only local draft until „Raum speichern“.
+        // F34-G06 / F34-S09: only local draft until "Save room".
         forbiddenCb.addEventListener("change", (e) => {
           e.stopPropagation();
           const room = this._selectedRoom();
@@ -2182,8 +2182,8 @@ class RobotsSecondBrainCard extends HTMLElement {
         ? swept.path_golden_cm
         : [],
     };
-    // Manual Historie-Klick: Spur auf Overlay zeigen, wenn möglich — ohne
-    // fusion_view als Basiskarte. Auto-Last-Mission lässt die View-Wahl.
+    // Manual history click: show track on overlay when possible — without
+    // fusion_view as the base map. Auto-last-mission keeps the view choice.
     if (preferOverlay) {
       const p = this._payload;
       if (p?.live_on_golden || p?.has_golden) {

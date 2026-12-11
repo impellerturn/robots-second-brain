@@ -561,7 +561,7 @@ class NavigationController:
 
         The final ``goal_cm`` counts as arrival within ``arrival_cm``. Room
         Anfahrt may also pass the room centre as ``accept_near_points`` with
-        ``accept_near_cm`` (typically 1.5 m) so Anfahren ends once the robot
+        ``accept_near_cm`` (typically 1.5 m) so approach ends once the robot
         is close enough to start ZoneCleaning.
         Intermediate carrots are pushed forward while driving. Live obstacles
         still trigger a full replan to the goal (F14). When the live↔golden
@@ -953,7 +953,7 @@ class NavigationController:
                                 probe_push_count, self.probe_push_max
                             )
                             self.progress.message = (
-                                "Onboard GoTo gab auf — Probe-Budget erschöpft"
+                                "Onboard GoTo gave up — probe budget exhausted"
                             )
                             await _notify()
                         push_budget_hit = (
@@ -1150,7 +1150,7 @@ class NavigationController:
                     await _notify()
                     return
 
-                # Room-centre early arrival (clean/mission Anfahren, F08-G06).
+                # Room-centre early arrival (clean/mission approach, F08-G06).
                 if near_r_sq > 0:
                     for cx, cy in near_pts:
                         d2 = (robot[0] - cx) ** 2 + (robot[1] - cy) ** 2

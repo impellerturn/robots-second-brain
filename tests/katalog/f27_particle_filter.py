@@ -729,4 +729,7 @@ def _(ctx):
     assert "async_create_task" in coord
     assert "_match_lock" in coord
     assert "MATCH_LOCK_WAIT_S" in coord
-    assert "skipping CPU fallback" in coord
+    # HA no longer runs a local CPU matcher; rematch goes through the brain.
+    assert 'compute("match"' in coord or "compute('match'" in coord
+    assert "Brain erforderlich" in coord
+    assert "skipping CPU fallback" not in coord

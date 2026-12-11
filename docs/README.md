@@ -2,12 +2,15 @@
 
 Install from the root [README](../README.md). Stay here when you need one topic in full.
 
+Supported product shape: **HACS integration** + **Docker brain** (TLS, tokens, GPU). No Supervisor addon. Matching runs inside the brain.
+
 | Doc | What you get |
 | --- | --- |
 | [Concepts](concepts.md) | Golden map, live map, transform, wall-align angles, rooms |
-| [Architecture](architecture.md) | Components, trust boundaries, where code lives |
-| [Data flow](data-flow.md) | Map pixels and the stored transform |
+| [Architecture](architecture.md) | Components, ownership, trust boundaries, code map |
+| [Data flow](data-flow.md) | Map pixels, match path, where data persists |
 | [Sequences](sequences.md) | Time order for match, scan, and clean |
-| [Home Assistant](home-assistant.md) | Card, services, sensors |
-| [GPU match service](gpu-match-service.md) | Preferred match path (NVIDIA); CPU is slow fallback |
-| [Deployment](deployment.md) | GPU first, addon, health, tests, troubleshooting |
+| [Home Assistant](home-assistant.md) | Wizard, card, services, sensors |
+| [Match library](gpu-match-service.md) | In-process CUDA/CPU match engine (not a prod daemon) |
+| [Deployment](deployment.md) | Compose brain, TLS, GPU first, tests, troubleshooting |
+| [Security](../SECURITY.md) | Tokens, TLS, secrets, privacy |

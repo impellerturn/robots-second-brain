@@ -20,7 +20,8 @@ Feature-Logik liegt in `rsb_core/` und im Addon. `gpu_match_service/` macht das 
 6. Katalog: Hirn und Bridge sind F40 bis F43. Match-Throttle ist F44. Zonenabdeckung ist F45. Matcher sind F26 und F27.
 7. Tests der Algorithmen importieren `rsb_core`. Sie rufen dieselbe `run_compute`-Funktion auf, die der Addon-HTTP-Handler aufruft. Es gibt keine Suite ohne Addon und keine Algorithmus-Kopie unter `custom_components/`.
 8. Keine Heimnetz-, VLAN- oder Host-Dokumentation in öffentlichen Dateien. Öffentliche Doku nennt die Kette Valetudo und Home Assistant, dann Integration, dann Addon, dann GPU.
-9. Keine persönlichen Karten committen. Öffentliche Fixtures liegen in `testdata/synthetic/`. Private Fixtures liegen in `testdata/private/` und sind gitignored.
+9. Produktton Matching: GPU ist der Normalfall. CPU-Fallback bewusst als langsam bezeichnen, damit Nutzer eine GPU anbinden. Keine Formulierungen, die `embedded` ohne CUDA als gleichwertige Produktion darstellen.
+10. Keine persönlichen Karten committen. Öffentliche Fixtures liegen in `testdata/synthetic/`. Private Fixtures liegen in `testdata/private/` und sind gitignored.
 
 Diese Regel gilt für alle Agents und Sessions.
 

@@ -283,8 +283,96 @@ def _match(body: dict[str, Any]) -> dict[str, Any]:
     live_raw = body.get("live")
     if not isinstance(golden_raw, dict) or not isinstance(live_raw, dict):
         raise ComputeError("match needs golden and live maps", code="bad_request")
+    # Prefer in-process CUDA/CPU match engine when wall lists are present or buildable.
+    embedded = _try_embedded_wall_match(body, golden_raw, live_raw)
+    if embedded is not None:
+        return embedded
     transform = match_maps(parse_map(golden_raw), parse_map(live_raw))
-    return {"ok": True, "transform": _transform_out(transform)}
+    return {
+        "ok": True,
+        "transform": _transform_out(transform),
+        "backend": "cpu_matcher",
+        "note": "slow CPU fallback — attach a GPU to the brain container",
+    }
+
+
+def _try_embedded_wall_match(
+    body: dict[str, Any],
+    golden_raw: dict[str, Any],
+    live_raw: dict[str, Any],
+) -> dict[str, Any] | None:
+    """Run gpu_match_service in-process; None → caller uses brain.matcher."""
+    import sys
+    from pathlib import Path
+
+    payload = body.get("match_payload")
+    if not isinstance(payload, dict):
+        try:
+            golden = parse_map(golden_raw)
+            live = parse_map(live_raw)
+            if not golden.wall or not live.wall:
+                return None
+            if golden.pixel_size != live.pixel_size:
+                return None
+            payload = {
+                "pixel_size": int(golden.pixel_size),
+                "golden_walls": [[int(x), int(y)] for x, y in golden.wall.pixels],
+                "live_walls": [[int(x), int(y)] for x, y in live.wall.pixels],
+                "mode": str(body.get("mode") or "particle"),
+                "refine": True,
+            }
+            for key in (
+                "n_particles",
+                "n_min",
+                "max_rounds",
+                "score_mode",
+                "lf_sigma_px",
+                "force_cpu",
+            ):
+                if key in body:
+                    payload[key] = body[key]
+            if golden.charger_cm is not None:
+                payload["golden_charger_cm"] = [
+                    float(golden.charger_cm[0]),
+                    float(golden.charger_cm[1]),
+                ]
+            if live.charger_cm is not None:
+                payload["live_charger_cm"] = [
+                    float(live.charger_cm[0]),
+                    float(live.charger_cm[1]),
+                ]
+        except Exception:  # noqa: BLE001
+            return None
+    if not payload.get("golden_walls") or not payload.get("live_walls"):
+        return None
+    match_dir = Path(__file__).resolve().parents[1] / "gpu_match_service"
+    if match_dir.is_dir() and str(match_dir) not in sys.path:
+        sys.path.insert(0, str(match_dir))
+    try:
+        from server import run_match  # type: ignore[import-not-found]
+        result = run_match(dict(payload))
+    except Exception:  # noqa: BLE001 — fall back to CPU matcher
+        return None
+    if not isinstance(result, dict):
+        return None
+    try:
+        transform = {
+            "dx_cm": float(result["dx_cm"]),
+            "dy_cm": float(result["dy_cm"]),
+            "theta_rad": float(result["theta_rad"]),
+            "confidence": float(result["confidence"]),
+        }
+    except (KeyError, TypeError, ValueError):
+        return None
+    out: dict[str, Any] = {
+        "ok": True,
+        "transform": transform,
+        "backend": result.get("backend") or "embedded",
+        "mode": result.get("mode") or payload.get("mode"),
+    }
+    if "elites" in result:
+        out["elites"] = result["elites"]
+    return out
 
 
 def _golden(body: dict[str, Any]) -> dict[str, Any]:

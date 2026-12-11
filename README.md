@@ -6,6 +6,8 @@ Valetudo is firmware on the vacuum. It replaces the vendor cloud app and publish
 
 Home Assistant then does the work the robot firmware does not.
 
+**Plan for a GPU.** Map matching (lining up the live scan with your saved floor plan) is heavy. On a CPU it is slow on purpose as a last resort. Wire an NVIDIA GPU to the brain or to the match service before you rely on Live matching, scans, or frequent rematches. See [Deployment](docs/deployment.md).
+
 - A reference map. You save one floor plan and draw rooms on it. The next time the robot maps, RobotsSecondBrain finds how the new map shifted and rotated, and moves your rooms with it. You can step back to the previous reference map.
 - Keep-out areas. A room can be marked so the robot does not clean it and does not drive across it.
 - A drive to a named room. After a restart the robot has no map of its own, so it cannot head for "the office". RobotsSecondBrain finds a path on free floor and sends that path as drive-to-point commands. Then it starts the clean.
@@ -19,28 +21,21 @@ Home Assistant then does the work the robot firmware does not.
 
 ## Install
 
-The addon must be running. The integration does not load without it.
+You need two pieces: the **Docker brain** on a GPU host, and this **integration** in Home Assistant. Map data stays in HA; the brain is replaceable.
 
-1. Open HACS, then the three dots, then **Custom repositories**.
-2. Enter this repository URL. Set the category to **Integration**.
-3. Install **RobotsSecondBrain**.
-4. Restart Home Assistant.
-5. Open Settings, then Devices & services, then Add integration, then **RobotsSecondBrain**.
+1. Start the brain with [Deployment](docs/deployment.md) (Compose, TLS, tokens, GPU). Without a GPU, matching falls back to the CPU and stays slow.
+2. Open HACS, then the three dots, then **Custom repositories**.
+3. Enter this repository URL. Set the category to **Integration**.
+4. Install **RobotsSecondBrain**.
+5. Restart Home Assistant.
+6. Open Settings → Devices & services → Add integration → **RobotsSecondBrain**.
+7. Follow the wizard: brain `https://` URL + tokens, then Valetudo.
 
 To install without HACS, copy `custom_components/robots_second_brain` to `config/custom_components/`. Then restart Home Assistant.
 
-Start the addon with the steps in [Deployment](docs/deployment.md).
-
 ## Setup
 
-In the config flow, set four fields.
-
-- The vacuum entity, for example `vacuum.valetudo_mi_robot_v1`.
-- The Valetudo host. Use an IP or a hostname.
-- The Valetudo user.
-- The Valetudo password.
-
-The integration checks that the Valetudo map answers when you create the entry. The card loads with the integration. You do not add a second HACS frontend.
+The wizard binds the brain and one Valetudo vacuum. Credentials stay in Home Assistant. The card loads with the integration. You do not add a second HACS frontend.
 
 Add this card on a dashboard.
 

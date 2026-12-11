@@ -1,8 +1,9 @@
-"""HTTP client from the thin HA integration to the RSB Addon (F43)."""
+"""HTTP client from the thin HA integration to the RSB brain container."""
 
 from __future__ import annotations
 
 import logging
+import ssl
 from typing import Any
 
 from aiohttp import ClientError, ClientSession, ClientTimeout
@@ -17,7 +18,7 @@ class AddonClientError(Exception):
 
 
 class AddonClient:
-    """Calls Addon Command/State/Editor API. No Valetudo here."""
+    """Calls brain Command/State/Editor API. No Valetudo here."""
 
     def __init__(
         self,
@@ -26,16 +27,28 @@ class AddonClient:
         *,
         auth_token: str | None = None,
         timeout_seconds: float = 30.0,
+        verify_ssl: bool = True,
     ) -> None:
         self._session = session
         self._base = base_url.rstrip("/")
         self._token = auth_token
         self._timeout = ClientTimeout(total=timeout_seconds)
+        self._verify_ssl = verify_ssl
 
     def _headers(self) -> dict[str, str]:
         if not self._token:
             return {}
         return {"Authorization": f"Bearer {self._token}"}
+
+    def _ssl_arg(self) -> ssl.SSLContext | bool | None:
+        if not self._base.lower().startswith("https://"):
+            return None
+        if self._verify_ssl:
+            return True
+        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        ctx.check_hostname = False
+        ctx.verify_mode = ssl.CERT_NONE
+        return ctx
 
     async def _request(
         self,
@@ -52,6 +65,7 @@ class AddonClient:
                 json=json_body,
                 headers=self._headers(),
                 timeout=self._timeout,
+                ssl=self._ssl_arg(),
             ) as resp:
                 data: Any
                 try:
@@ -60,14 +74,14 @@ class AddonClient:
                     data = {"raw": await resp.text()}
                 if resp.status >= 400:
                     raise AddonClientError(
-                        f"addon {method} {path} -> {resp.status}: {data}",
+                        f"brain {method} {path} -> {resp.status}: {data}",
                         status=resp.status,
                     )
                 if not isinstance(data, dict):
                     return {"data": data}
                 return data
         except ClientError as exc:
-            raise AddonClientError(f"addon unreachable: {exc}") from exc
+            raise AddonClientError(f"brain unreachable: {exc}") from exc
 
     async def health(self) -> dict[str, Any]:
         return await self._request("GET", "/health")
@@ -86,9 +100,9 @@ class AddonClient:
         )
 
     async def ingest_live(self, body: dict[str, Any]) -> dict[str, Any]:
-        """Push live map fingerprint/stats; Addon decides rematch (F44)."""
+        """Push live map fingerprint/stats; brain decides rematch (F44)."""
         return await self._request("POST", "/v1/ingest/live", json_body=body)
 
     async def compute(self, op: str, body: dict[str, Any] | None = None) -> dict[str, Any]:
-        """Ask the addon process to run planning math (route, zones, match, …)."""
+        """Ask the brain process to run planning math (route, zones, match, …)."""
         return await self._request("POST", f"/v1/compute/{op}", json_body=body or {})

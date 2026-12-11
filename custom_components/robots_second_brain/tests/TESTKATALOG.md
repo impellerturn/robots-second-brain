@@ -1257,9 +1257,9 @@ Räume können als Verbotszone markiert werden (z. B. Dusche, Treppe). Sie ers
 
 ---
 
-## F26 — GPU-Scan-Match (optionaler Match-HTTP-Dienst)
+## F26 — GPU-Scan-Match (Match-HTTP-Dienst, bevorzugter Pfad)
 
-Live↔Golden-Matching läuft optional als HTTP-Dienst (`gpu_match_service/`). Ein ausdrücklicher Match geht von Home Assistant per HTTP **non-blocking** an die GPU (Job anlegen, pollen, Event-Loop nicht blockieren). Fällt der GPU-Dienst aus, übernimmt das Addon (`POST /v1/compute/match`, CPU im Addon-Container). In der Integration gibt es keinen Matcher. Schwere Fälle brauchen `RSB_MATCH_URL` (sonst Skip).
+Live↔Golden-Matching läuft über den Match-HTTP-Dienst (`gpu_match_service/`) bzw. CUDA am Hirn. GPU ist der Normalfall; CPU-Fallback ist bewusst langsam. Ein ausdrücklicher Match geht von Home Assistant per HTTP **non-blocking** an die GPU (Job anlegen, pollen, Event-Loop nicht blockieren). Fällt der GPU-Dienst aus, übernimmt das Addon (`POST /v1/compute/match`, ohne CUDA der langsame CPU-Pfad). In der Integration gibt es keinen Matcher. Schwere Fälle brauchen `RSB_MATCH_URL` (sonst Skip).
 
 ### Gut-Fälle (10)
 

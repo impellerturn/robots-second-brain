@@ -21,6 +21,9 @@ build/
 .env
 .env.*
 !.env.example
+deploy/.env
+deploy/certs/
+!deploy/env.example
 
 # Personal / author-only (never ship publicly)
 testdata/private/

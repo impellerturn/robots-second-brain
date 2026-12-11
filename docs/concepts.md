@@ -63,7 +63,7 @@ Particle mode keeps many guesses at once. One particle is one guess. The guess h
 | Grid, `mode=grid` | Four wall angles, then ±10° around the winner. |
 | Particle, `mode=particle` | Many particles. Most start on the four wall angles. |
 
-Details are in the [GPU match service](gpu-match-service.md).
+Particle scoring is GPU work. On CPU alone a full particle run is slow; treat that as a fallback, not the normal setup. Details are in the [GPU match service](gpu-match-service.md).
 
 ## Rooms and Valetudo zones
 

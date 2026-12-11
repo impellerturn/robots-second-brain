@@ -1,0 +1,39 @@
+# RobotsSecondBrain brain on a GPU host. Durable map/room data stays in Home Assistant.
+# TLS is terminated in the brain process (mount cert + key).
+#
+# Before first start:
+#   ./deploy/scripts/gen-dev-certs.sh   # or provide your own PEM files
+#   cp deploy/env.example deploy/.env   # fill RSB_AUTH_TOKEN and RSB_BRIDGE_TOKEN (≥16 chars)
+#
+# GPU: requires nvidia-container-toolkit. Shared access (no exclusive mode).
+
+services:
+  rsb-brain:
+    build:
+      context: ..
+      dockerfile: deploy/brain/Dockerfile
+    image: robots-second-brain-brain:local
+    container_name: rsb-brain
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      RSB_BIND_HOST: "0.0.0.0"
+      RSB_PORT: "8443"
+      RSB_MATCH_BACKEND: embedded
+      RSB_MATCH_MODE: particle
+      RSB_TLS_CERT: /certs/fullchain.pem
+      RSB_TLS_KEY: /certs/privkey.pem
+    ports:
+      - "8443:8443"
+    volumes:
+      - ./certs:/certs:ro
+    gpus: all
+    # If Compose v2 lacks gpus: all, use:
+    # deploy:
+    #   resources:
+    #     reservations:
+    #       devices:
+    #         - driver: nvidia
+    #           count: all
+    #           capabilities: [gpu]

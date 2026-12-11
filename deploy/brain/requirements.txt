@@ -1,0 +1,5 @@
+aiohttp>=3.9.0
+numpy>=1.26.0
+# pycuda is host/CUDA-image dependent — install on GPU hosts:
+#   pip install pycuda
+# Without pycuda, matching uses the slow CPU path inside gpu_match_service.

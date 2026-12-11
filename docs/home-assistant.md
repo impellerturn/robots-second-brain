@@ -9,6 +9,7 @@ Who owns match, routing, and storage is in [Architecture](architecture.md).
 - Domain id: `robots_second_brain`.
 - Config flow fields: Valetudo host, vacuum entity, user, and password.
 - Options include confidence thresholds, the early-match flag, `gpu_match_url`, and `gpu_match_mode`.
+- Set `gpu_match_url` to a CUDA match host. Empty means the slow CPU fallback in the brain — usable in a pinch, not for day-to-day Live matching.
 - `gpu_match_mode` is `particle` or `grid`. The default is `particle`.
 
 ## Lovelace card

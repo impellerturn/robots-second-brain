@@ -4,7 +4,7 @@
 
 This HTTP service scores live walls against a golden map. The addon posts a job. The service returns a rigid transform and a confidence. Particle mode and grid mode are defined in [Concepts](concepts.md).
 
-It runs on a host with an NVIDIA GPU. CUDA is NVIDIA's library for that GPU. `force_cpu` runs the same match on the CPU, for a smoke test.
+This is the preferred match path. Plan to run it (or CUDA inside the brain) before you rely on Live matching. It runs on a host with an NVIDIA GPU. CUDA is NVIDIA's library for that GPU. `force_cpu` runs the same match on the CPU for a smoke test only. That CPU path is slow and is not a substitute for wiring a GPU.
 
 The service does not store Home Assistant state. It does not see Valetudo credentials. It sees pixel lists and match parameters.
 
@@ -29,7 +29,7 @@ Health and the public-internet rule are in [Deployment](deployment.md).
 
 ## API
 
-- `GET /health` reports that the process is up. `cuda_ok` is true when the kernels load.
+- `GET /health` reports that the process is up. `cuda_ok` is true when the kernels load. If `cuda_ok` is false, matches stay on the slow CPU path until you fix the GPU.
 - `POST /v1/jobs` enqueues a match. Poll `GET /v1/jobs/{id}`.
 - `POST /v1/particle_match` and `POST /v1/match` are synchronous helpers for benches.
 

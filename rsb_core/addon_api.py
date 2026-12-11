@@ -31,7 +31,8 @@ class AddonConfig:
     match_url: str | None = None
     match_mode: Literal["particle", "grid"] = "particle"
     bridge_token: str = "test-token"
-    storage_dir: str = field(default_factory=lambda: tempfile.mkdtemp(prefix="rsb-addon-"))
+    # Deprecated: brain is stateless; kept for temp/log paths in tests only.
+    storage_dir: str = field(default_factory=lambda: tempfile.mkdtemp(prefix="rsb-brain-"))
     bind_host: str = "127.0.0.1"
     auth_token: str | None = "cmd-token"
     refresh_interval_s: float = 1.0
@@ -50,8 +51,11 @@ class AddonConfig:
             raise CommandError("refresh_interval_s must be >= 0", status=400)
         if self.match_backend == "remote" and not self.match_url:
             raise CommandError("match_url required for remote backend", status=400)
-        if self.bind_host in {"0.0.0.0", "::"} and not self.auth_token:
-            raise CommandError("open bind requires auth_token", status=400)
+        token = (self.auth_token or "").strip()
+        if not token:
+            raise CommandError("auth_token is required", status=400)
+        if not (self.bridge_token or "").strip():
+            raise CommandError("bridge_token is required", status=400)
 
 
 @dataclass
@@ -75,7 +79,6 @@ class AddonApp:
 
     def __post_init__(self) -> None:
         self.config.validate()
-        Path(self.config.storage_dir).mkdir(parents=True, exist_ok=True)
         if self.bridge is None:
             self.bridge = FakeBridgePair(token=self.config.bridge_token)
         if self.robot_io is None:
@@ -84,23 +87,20 @@ class AddonApp:
             self.match_orchestrator = MatchOrchestrator(
                 live_matching_armed=bool(self.config.live_matching_armed)
             )
-        self._load_persisted()
 
     def ready(self) -> dict[str, Any]:
-        storage_ok = os.access(self.config.storage_dir, os.W_OK)
         connected = bool(self.bridge and self.bridge.hub.connected)
-        ok = storage_ok and connected
         return {
-            "ok": ok,
+            "ok": connected,
             "bridge_connected": connected,
-            "storage_writable": storage_ok,
+            "stateless": True,
+            "storage_writable": False,
         }
 
     def _auth(self, headers: dict[str, str] | None) -> None:
-        if not self.config.auth_token:
-            return
+        expected = (self.config.auth_token or "").strip()
         token = (headers or {}).get("Authorization", "").removeprefix("Bearer ").strip()
-        if token != self.config.auth_token:
+        if not expected or token != expected:
             raise CommandError("unauthorized", status=401)
 
     def handle(
@@ -292,7 +292,6 @@ class AddonApp:
             payload["mode"] = self.config.match_mode
         result = self.call_match(payload)
         orch.commit_success(fingerprint, result)
-        self._persist_throttle()
         out["match"] = result
         out["warm_extras"] = {
             k: payload.get(k)
@@ -354,8 +353,10 @@ class AddonApp:
             and has_walls
         ):
             result = self._call_match_remote(payload)
+        elif has_walls and self.config.match_backend == "embedded":
+            result = self._call_match_embedded(payload)
         else:
-            # Contract stub for unit tests (no walls / embedded).
+            # Contract stub for unit tests (no walls).
             result = {
                 "ok": True,
                 "mode": self.config.match_mode,
@@ -375,6 +376,7 @@ class AddonApp:
                 "warm_start": bool(payload.get("warm_start", False)),
                 "early_stopped": False,
                 "rounds": int(payload.get("max_rounds", 1) or 1),
+                "backend": "stub",
             }
         self.match = {
             "ok": True,
@@ -389,8 +391,34 @@ class AddonApp:
         }
         return result
 
+    def _call_match_embedded(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """In-process match via gpu_match_service (CUDA when available; CPU is slow)."""
+        import sys
+
+        root = Path(__file__).resolve().parents[1]
+        match_dir = root / "gpu_match_service"
+        if match_dir.is_dir() and str(match_dir) not in sys.path:
+            sys.path.insert(0, str(match_dir))
+        try:
+            from server import run_match  # type: ignore[import-not-found]
+        except Exception as exc:  # noqa: BLE001
+            self.match = {"error": str(exc), "backend": "embedded"}
+            raise CommandError(f"embedded match unavailable: {exc}", status=502) from exc
+        body = dict(payload)
+        body.setdefault("mode", self.config.match_mode)
+        try:
+            result = run_match(body)
+        except Exception as exc:  # noqa: BLE001
+            self.match = {"error": str(exc), "backend": "embedded"}
+            raise CommandError(f"embedded match failed: {exc}", status=502) from exc
+        if not isinstance(result, dict):
+            raise CommandError("embedded match returned non-object", status=502)
+        result.setdefault("ok", True)
+        result.setdefault("mode", body.get("mode"))
+        return result
+
     def _call_match_remote(self, payload: dict[str, Any]) -> dict[str, Any]:
-        """POST walls to GPU match service (sync; Addon worker thread / request)."""
+        """POST walls to a match HTTP service (legacy/split-host; prefer embedded)."""
         import urllib.error
         import urllib.request
 
@@ -431,101 +459,21 @@ class AddonApp:
         return result
 
     def save_golden(self, map_data: dict[str, Any]) -> dict[str, Any]:
-        path = Path(self.config.storage_dir) / "golden.json"
-        tmp = path.with_suffix(".tmp")
-        # Path escape guard for asset names used elsewhere.
+        """Accept golden in RAM only. Durable storage is the HA integration Store."""
         raw_name = str(map_data.get("name") or "golden")
         if ".." in raw_name or raw_name.startswith("/"):
             raise CommandError("invalid asset name", status=400)
         data = json.dumps(map_data)
         if len(data) > 5_000_000:
             raise CommandError("payload too large", status=413)
-        tmp.write_text(data, encoding="utf-8")
-        os.replace(tmp, path)
         self._golden = copy.deepcopy(map_data)
-        return {"ok": True, "path": str(path)}
-
-    def _persist_path(self, name: str) -> Path:
-        return Path(self.config.storage_dir) / name
-
-    def _atomic_write(self, name: str, payload: Any) -> None:
-        path = self._persist_path(name)
-        tmp = path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(payload), encoding="utf-8")
-        os.replace(tmp, path)
-
-    def _load_json(self, name: str, default: Any) -> Any:
-        path = self._persist_path(name)
-        if not path.is_file():
-            return default
-        try:
-            return json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
-            return default
-
-    def _load_persisted(self) -> None:
-        golden = self._load_json("golden.json", None)
-        if isinstance(golden, dict):
-            self._golden = golden
-        rooms = self._load_json("rooms.json", [])
-        if isinstance(rooms, list):
-            self._rooms = rooms
-        missions = self._load_json("missions.json", [])
-        if isinstance(missions, list):
-            self._missions = missions
-        throttle = self._load_json("throttle.json", {})
-        if isinstance(throttle, dict) and self.match_orchestrator is not None:
-            orch = self.match_orchestrator
-            fp = throttle.get("fingerprint")
-            if isinstance(fp, dict):
-                robot = fp.get("robot_cm")
-                robot_t = None
-                if isinstance(robot, (list, tuple)) and len(robot) >= 2:
-                    robot_t = (float(robot[0]), float(robot[1]))
-                orch.last_fingerprint = MapFingerprint(
-                    vendor_map_id=(
-                        None
-                        if fp.get("vendor_map_id") is None
-                        else str(fp.get("vendor_map_id"))
-                    ),
-                    path_length_cm=float(fp.get("path_length_cm") or 0.0),
-                    wall_length_cm=float(fp.get("wall_length_cm") or 0.0),
-                    floor_area_cm2=float(fp.get("floor_area_cm2") or 0.0),
-                    robot_cm=robot_t,
-                )
-            if throttle.get("confidence") is not None:
-                try:
-                    orch.last_confidence = float(throttle["confidence"])
-                except (TypeError, ValueError):
-                    pass
-            elites = throttle.get("elites")
-            if isinstance(elites, list):
-                orch.elites = [e for e in elites if isinstance(e, dict)]
+        return {"ok": True, "persisted": False, "stateless": True}
 
     def _persist_rooms(self) -> None:
-        self._atomic_write("rooms.json", self._rooms)
+        """No disk write — rooms are durable in Home Assistant."""
 
     def _persist_missions(self) -> None:
-        self._atomic_write("missions.json", self._missions)
-
-    def _persist_throttle(self) -> None:
-        orch = self.match_orchestrator
-        if orch is None:
-            return
-        fp = orch.last_fingerprint
-        payload: dict[str, Any] = {
-            "confidence": orch.last_confidence,
-            "elites": orch.elites,
-        }
-        if fp is not None:
-            payload["fingerprint"] = {
-                "vendor_map_id": fp.vendor_map_id,
-                "path_length_cm": fp.path_length_cm,
-                "wall_length_cm": fp.wall_length_cm,
-                "floor_area_cm2": fp.floor_area_cm2,
-                "robot_cm": list(fp.robot_cm) if fp.robot_cm else None,
-            }
-        self._atomic_write("throttle.json", payload)
+        """No disk write — missions are durable in Home Assistant."""
     def parse_body(self, raw: Any) -> dict[str, Any]:
         if raw is None:
             return {}

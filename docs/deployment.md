@@ -1,59 +1,55 @@
 # Deployment
 
-[GPU match service](gpu-match-service.md) · [Docs home](README.md) · [Architecture](architecture.md)
+[Docs home](README.md) · [Architecture](architecture.md) · [Security](../SECURITY.md)
 
-These steps place the processes. They do not describe a home network.
+Supported layout: **HACS integration** in Home Assistant + **Docker brain** on a GPU host. There is no Supervisor addon product path. Matching runs **inside** the brain (CUDA when available). CPU-only matching is slow — attach a GPU before Live matching.
 
-Install the integration and the card from the [README](../README.md).
+Durable golden maps, rooms, and missions live in the Home Assistant Store. The brain is stateless on disk.
 
-## Start the addon
+## GPU first
 
-The addon folder is `addon_robots_second_brain/`. It is a Supervisor addon. It runs `rsb_core/`.
+Map matching is meant to run on an NVIDIA GPU on the brain host (shared access is fine; do not use exclusive compute mode). Without CUDA the brain still answers on a slow CPU path.
 
-Valetudo credentials stay in the integration. Addon options are in [DOCS.md](../addon_robots_second_brain/DOCS.md).
+## Start the brain (Compose)
 
-Local smoke, without Supervisor:
+From the repo:
 
 ```bash
-export RSB_STORAGE=/tmp/rsb-data RSB_BIND_HOST=127.0.0.1 RSB_PORT=8099
-export RSB_BRIDGE_TOKEN=replace-me RSB_AUTH_TOKEN=replace-me
-export RSB_MATCH_BACKEND=embedded
-python3 addon_robots_second_brain/run.py
+cd deploy
+cp env.example .env   # set RSB_AUTH_TOKEN and RSB_BRIDGE_TOKEN (≥16 chars each)
+./scripts/gen-dev-certs.sh videostreamdetector
+docker compose build
+docker compose up -d
+curl -k -sS https://127.0.0.1:8443/health
 ```
 
-For a remote matcher, also set `RSB_MATCH_URL` to the GPU base URL, for example `http://127.0.0.1:8090`.
+TLS files are `deploy/certs/fullchain.pem` and `privkey.pem`, mounted into the container. Replace them with your own certificates when you leave lab self-signed mode.
 
-On the integration, set these options.
+Compose file: [deploy/docker-compose.yml](../deploy/docker-compose.yml).
+
+## Home Assistant
+
+1. Install the integration from HACS (this repository, category Integration).
+2. Add the integration. The wizard asks for the brain `https://…` URL, tokens, then Valetudo.
+3. For a self-signed lab cert, disable “Verify TLS certificate” in the wizard/options, or trust your CA in HA.
+4. Clear any old `gpu_match_url` — HA does not call a separate match service anymore.
 
 | Option | Meaning |
 | --- | --- |
-| `addon_url` | Addon base URL. Example: `http://127.0.0.1:8099`. Required. |
-| `addon_token` and `bridge_token` | Auth between Home Assistant and the addon. Set both yourself. |
+| Brain URL | `https://gpu-host:8443` |
+| Access token | Same as `RSB_AUTH_TOKEN` |
+| Bridge token | Same as `RSB_BRIDGE_TOKEN` |
 
-## Dashboard helpers
-
-Create two `input_boolean` helpers. Put the tiles next to each other.
-
-- Zone debug. Set it as `zone_debug_entity` on the card.
-- Live matching. The default entity id is `input_boolean.robotssecondbrain_live_matching`.
-
-## GPU matcher
-
-You need an NVIDIA driver and a CUDA toolkit that match the card. You need Python with `numpy` and `pycuda`. The HTTP port is commonly `8090`.
-
-Start and API are in the [GPU match service](gpu-match-service.md). Point addon `match_url` and integration `gpu_match_url` at that base URL.
-
-Health check:
+## Local smoke without Docker
 
 ```bash
-curl -sS "$RSB_MATCH_URL/health"
+export RSB_BRIDGE_TOKEN=dev-bridge-token-16
+export RSB_AUTH_TOKEN=dev-access-token-16x
+export RSB_ALLOW_INSECURE_HTTP=1
+export RSB_BIND_HOST=127.0.0.1 RSB_PORT=8099
+export RSB_MATCH_BACKEND=embedded
+python3 deploy/brain/run.py
 ```
-
-Expect `cuda_ok` true when CUDA loads.
-
-Keep the matcher off the public internet. It has no built-in auth.
-
-Matcher-only edits do not need a Home Assistant core restart. Restart the match service, run Match or a scan, and read the overlay. Agent rules for that loop are in [AGENTS.md](../AGENTS.md).
 
 ## Tests
 
@@ -64,32 +60,13 @@ python3 scripts/generate_synthetic_fixtures.py
 ./scripts/run_frontend_unit_tests.sh
 ```
 
-`run_ha_tests.sh` needs the repo virtualenv `.venv-ha`. Heavy match tests read `RSB_MATCH_URL`. If that variable is missing, those tests skip.
-
-```bash
-export RSB_MATCH_URL=http://127.0.0.1:8091
-```
-
-`tests/fixture_paths.py` uses `testdata/private/<name>` when that golden map exists. Otherwise it uses `testdata/synthetic/<name>`.
-
-Regenerate the README card pictures from the synthetic full map.
-
-```bash
-python3 scripts/build_card_showcase_payload.py
-```
-
-Then, in `frontend`, run:
-
-```bash
-RSB_SCREENSHOTS=1 npx playwright test --config=playwright.screenshots.config.js
-```
+Heavy match tests may still read `RSB_MATCH_URL` for library/HTTP benches against an embedded engine URL. If that variable is missing, those tests skip.
 
 ## Troubleshooting
 
 | Symptom | Check |
 | --- | --- |
-| Match never uses the GPU | `gpu_match_url`, addon `match_url`, the route to the service, and `/health`. The addon still answers `/v1/compute/match`. |
-| Integration will not load | Addon health at `addon_url`. There is no Home Assistant-only mode. |
-| `cuda_ok` is false | Driver, `LD_LIBRARY_PATH`, and PyCUDA on the GPU host. |
-| The card lags with Live matching on | Turn the helper off. A particle run costs more than an idle poll. |
-| Overlay is still wrong after a matcher restart | Hard-reload Lovelace. Confirm job `mode` and `backend` in the logs. |
+| Integration will not load | Brain `/health` over HTTPS, tokens, TLS verify setting |
+| Matches take many seconds | No CUDA in the brain container — fix GPU bind |
+| `401` from brain | Access token mismatch |
+| TLS errors in HA | Self-signed → disable verify or install CA |

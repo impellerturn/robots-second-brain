@@ -35,7 +35,7 @@ sequenceDiagram
   Card-->>User: Overlay + Match %
 ```
 
-If the GPU host is down, Home Assistant logs a warning and calls the addon at `POST /v1/compute/match`. That path is in [Architecture](architecture.md).
+If the GPU host is down, Home Assistant logs a warning and calls the addon at `POST /v1/compute/match`. That path is the slow CPU fallback unless the brain itself has CUDA. Fix the GPU; do not plan around CPU matching. Details are in [Architecture](architecture.md).
 
 ## Live matching switch
 

@@ -2,9 +2,9 @@
 
 [Concepts](concepts.md) · [Docs home](README.md) · [Data flow](data-flow.md)
 
-Valetudo is the firmware on the vacuum. It publishes the live map over HTTP. Home Assistant and Valetudo talk to the integration. The integration talks to the addon. The addon talks to the GPU matcher when `match_backend` is `remote`. When `match_backend` is `embedded`, the addon runs the CPU matcher itself.
+Valetudo is the firmware on the vacuum. It publishes the live map over HTTP. Home Assistant and Valetudo talk to the integration. The integration talks to the addon. The addon talks to the GPU matcher when `match_backend` is `remote`. When `match_backend` is `embedded`, the addon runs the matcher in-process. That path is for CUDA on the brain host, or a slow CPU fallback when no GPU is available.
 
-Match words, including particle and grid, are defined in [Concepts](concepts.md).
+Map matching expects a GPU. The CPU fallback is intentional and slow, so installs wire NVIDIA before they depend on Live matching or scans. Match words, including particle and grid, are defined in [Concepts](concepts.md).
 
 The integration does not load when the addon is down. There is no `brain_mode`.
 
@@ -22,16 +22,16 @@ flowchart LR
   Addon -->|"robot_ops get_map goto stop zones"| Intg
   Intg -->|Valetudo_HTTP| Val[Valetudo]
   Addon -->|"state_editor_feed"| Intg
-  Addon -->|"match_backend=remote"| GPU[Match_HTTP]
-  Addon -->|"match_backend=embedded"| LocalMatch[Match_in_Addon]
+  Addon -->|"match_backend=remote"| GPU[Match_HTTP_GPU]
+  Addon -->|"match_backend=embedded"| LocalMatch[Match_in_Addon_CUDA_or_slow_CPU]
 ```
 
 ## Who owns what
 
 | Piece | Owns | Does not own |
 | --- | --- | --- |
-| Addon and `rsb_core/` | Routing, zone plans, coverage, golden rollover, CPU match, live-rematch throttle | Valetudo credentials, the GPU kernels |
-| GPU service | Particle and grid match over HTTP | HA or addon state, the decision to rematch |
+| Addon and `rsb_core/` | Routing, zone plans, coverage, golden rollover, match orchestration, slow CPU fallback match, live-rematch throttle | Valetudo credentials |
+| GPU service | Fast particle and grid match over HTTP (preferred) | HA or addon state, the decision to rematch |
 | HA integration | Valetudo HTTP, entities, the card, and the waits that talk to the robot. Each search is `POST /v1/compute` | A second copy of those algorithms, match throttle |
 | Lovelace card | Drawing rooms, the overlay, WebSocket calls | Match math, rematch decisions |
 | Valetudo | Live map bytes, drive-to-point, rectangle clean | Your golden rooms |
@@ -40,7 +40,7 @@ flowchart LR
 
 ```text
 rsb_core/                                # brain algorithms
-  brain/                                 # pathfinding, CPU matcher, zones, golden, editor
+  brain/                                 # pathfinding, match (CUDA preferred / slow CPU fallback), zones, golden, editor
   compute.py                             # POST /v1/compute/{op} handlers
   zone_coverage.py                       # coverage on the fused map
 addon_robots_second_brain/               # Supervisor addon, runs rsb_core
@@ -76,6 +76,6 @@ flowchart TD
   T --> U[UI / clean / nav]
 ```
 
-The CPU matcher for `/v1/compute/match` runs in the addon container. Home Assistant does not import it. A light editor rematch that fails on the GPU stops there. It does not start a heavy addon match.
+The in-addon matcher for `/v1/compute/match` runs in the brain container. Prefer CUDA there or via the GPU HTTP service. Without a GPU that path is the slow CPU fallback. Home Assistant does not import the matcher. A light editor rematch that fails on the GPU stops there. It does not start a heavy addon match.
 
 The card poll does not start a particle run by itself. With Live matching on, a changed live map goes to the addon as `ingest_live`. The addon decides if a rematch is worth it. Explicit Match, scan, and mission start still request a match.

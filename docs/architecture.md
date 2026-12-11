@@ -1,81 +1,81 @@
 # Architecture
 
-[Concepts](concepts.md) · [Docs home](README.md) · [Data flow](data-flow.md)
+[Concepts](concepts.md) · [Docs home](README.md) · [Data flow](data-flow.md) · [Security](../SECURITY.md)
 
-Valetudo is the firmware on the vacuum. It publishes the live map over HTTP. Home Assistant and Valetudo talk to the integration. The integration talks to the addon. The addon talks to the GPU matcher when `match_backend` is `remote`. When `match_backend` is `embedded`, the addon runs the CPU matcher itself.
+Valetudo is the firmware on the vacuum. It publishes the live map over HTTP. Home Assistant talks to Valetudo through the **HACS integration**. The integration talks to the **Docker brain** over **HTTPS** with a Bearer token. The brain runs `rsb_core/` and does matching in-process (NVIDIA CUDA when available; otherwise a slow CPU path).
 
-Match words, including particle and grid, are defined in [Concepts](concepts.md).
+There is **no Supervisor addon** in the supported product path. There is **no separate match HTTP service** for production: `gpu_match_service/` is library code loaded inside the brain.
 
-The integration does not load when the addon is down. There is no `brain_mode`.
+Durable golden maps, rooms, missions, and transforms live only in the **Home Assistant Store**. The brain is stateless on disk.
+
+Map matching expects a GPU. The CPU fallback is intentional and slow. Match words (particle, grid) are in [Concepts](concepts.md).
+
+The integration does not load when the brain is unreachable.
 
 ```mermaid
 flowchart LR
-  valetudoHa["Valetudo_plus_HA"] --> integration["RSB_Integration"]
-  integration --> addon["RSB_Addon"]
-  addon --> gpu["GPU_matching_service"]
+  valetudoHa["Valetudo_plus_HA"] --> integration["RSB_Integration_HACS"]
+  integration -->|"HTTPS_Bearer"| brain["Docker_Brain"]
+  brain -->|"CUDA_or_slow_CPU"| matchLib["gpu_match_service_library"]
+  integration --> store["HA_Store"]
 ```
 
 ```mermaid
 flowchart LR
   Card[Lovelace_Card] --> Intg[Integration_RobotBridge]
-  Intg -->|"user_commands"| Addon[RSB_Addon_Brain]
-  Addon -->|"robot_ops get_map goto stop zones"| Intg
+  Intg -->|"user_commands"| Brain[Docker_Brain]
+  Brain -->|"robot_ops get_map goto stop zones"| Intg
   Intg -->|Valetudo_HTTP| Val[Valetudo]
-  Addon -->|"state_editor_feed"| Intg
-  Addon -->|"match_backend=remote"| GPU[Match_HTTP]
-  Addon -->|"match_backend=embedded"| LocalMatch[Match_in_Addon]
+  Brain -->|"state_editor_feed"| Intg
+  Brain -->|"embedded_match"| Match[CUDA_or_slow_CPU]
 ```
 
 ## Who owns what
 
 | Piece | Owns | Does not own |
 | --- | --- | --- |
-| Addon and `rsb_core/` | Routing, zone plans, coverage, golden rollover, CPU match, live-rematch throttle | Valetudo credentials, the GPU kernels |
-| GPU service | Particle and grid match over HTTP | HA or addon state, the decision to rematch |
-| HA integration | Valetudo HTTP, entities, the card, and the waits that talk to the robot. Each search is `POST /v1/compute` | A second copy of those algorithms, match throttle |
-| Lovelace card | Drawing rooms, the overlay, WebSocket calls | Match math, rematch decisions |
+| Docker brain + `rsb_core/` | Routing, zone plans, coverage, golden rollover math, match orchestration, embedded match (CUDA preferred), live-rematch throttle (RAM only) | Valetudo credentials; durable floor-plan storage |
+| `gpu_match_service/` (library) | Particle and grid scoring kernels | HA state; when to rematch |
+| HA integration | Valetudo HTTP, entities, card, Store persistence, waits on the robot; calls `POST /v1/compute` | A second copy of brain algorithms |
+| Lovelace card | Drawing rooms, overlay, WebSocket calls | Match math, rematch decisions |
 | Valetudo | Live map bytes, drive-to-point, rectangle clean | Your golden rooms |
 
 ## Code map
 
 ```text
-rsb_core/                                # brain algorithms
-  brain/                                 # pathfinding, CPU matcher, zones, golden, editor
-  compute.py                             # POST /v1/compute/{op} handlers
-  zone_coverage.py                       # coverage on the fused map
-addon_robots_second_brain/               # Supervisor addon, runs rsb_core
-custom_components/robots_second_brain/   # HA integration
-  www/robots-second-brain-card.js        # Lovelace UI
-  valetudo_api.py / robot_ops_executor.py
-  addon_client.py                        # health, compute, commands
-  navigation.py / missions.py            # wait on Valetudo, math is an addon call
-gpu_match_service/                       # optional match HTTP API
-  engine.py / particle.py / server.py
+rsb_core/                                # brain algorithms (stateless HTTP API)
+  brain/                                 # pathfinding, zones, golden math, CPU matcher fallback
+  compute.py                             # POST /v1/compute/{op}
+  addon_api.py                           # brain app contracts (name historic)
+deploy/brain/                            # container entrypoint (TLS + tokens)
+deploy/docker-compose.yml                # supported brain ship path
+custom_components/robots_second_brain/   # HACS integration
+  www/robots-second-brain-card.js
+  addon_client.py                        # HTTPS client to the brain
+  navigation.py / missions.py
+gpu_match_service/                       # match library used in-process by the brain
+addon_robots_second_brain/               # DEPRECATED — not a product path
 ```
 
 ## Trust boundaries
 
-Home Assistant uses the Valetudo user and password from the config entry.
+- Valetudo user and password stay in the Home Assistant config entry. The brain never receives them.
+- Brain API: HTTPS + `RSB_AUTH_TOKEN` (Bearer) + `RSB_BRIDGE_TOKEN`. See [Security](../SECURITY.md).
+- Do not expose the brain on the public internet.
 
-The GPU service has no built-in auth. Only callers you trust should reach the port. Do not expose it on the public internet.
-
-The GPU service never receives Valetudo passwords. It receives wall pixel lists and match parameters.
-
-See [Security](../SECURITY.md).
-
-## When a match fails
+## When a match runs
 
 ```mermaid
 flowchart TD
-  M[Explicit match] --> G{GPU URL set and job OK?}
-  G -->|yes| T[Store transform]
-  G -->|no / timeout| A{Addon reachable?}
-  A -->|yes| C["Addon POST /v1/compute/match"]
-  A -->|no| X[Integration does not run]
-  C --> T
-  T --> U[UI / clean / nav]
+  M[Explicit_match_or_ingest] --> B{Brain_reachable}
+  B -->|no| X[Integration_not_ready]
+  B -->|yes| C["POST /v1/compute/match or ingest_live"]
+  C --> E{CUDA_available}
+  E -->|yes| Fast[Fast_GPU_match]
+  E -->|no| Slow[Slow_CPU_fallback]
+  Fast --> T[HA_stores_transform]
+  Slow --> T
+  T --> U[UI_nav_clean]
 ```
 
-The CPU matcher for `/v1/compute/match` runs in the addon container. Home Assistant does not import it. A light editor rematch that fails on the GPU stops there. It does not start a heavy addon match.
-
-The card poll does not start a particle run by itself. With Live matching on, a changed live map goes to the addon as `ingest_live`. The addon decides if a rematch is worth it. Explicit Match, scan, and mission start still request a match.
+Home Assistant does not call a separate GPU URL. Live matching: the card poll feeds `ingest_live`; the brain decides whether a rematch is worth it. Explicit Match, scan, and mission start still request a match.

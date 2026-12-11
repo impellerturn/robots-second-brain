@@ -89,7 +89,9 @@ def _(ctx):
 def _(ctx):
     app = _app()
     res = app.save_golden({"pixelSize": 5, "layers": []})
-    assert Path(res["path"]).is_file()
+    assert res.get("persisted") is False
+    assert res.get("stateless") is True
+    assert not (Path(app.config.storage_dir) / "golden.json").is_file()
     assert app.get_editor()["has_golden"] is True
 
 
@@ -98,7 +100,8 @@ def _(ctx):
     ready = _app().ready()
     assert ready["ok"] is True
     assert ready["bridge_connected"] is True
-    assert ready["storage_writable"] is True
+    assert ready.get("stateless") is True
+    assert ready.get("storage_writable") is False
 
 
 @case("F42-G09")
@@ -166,10 +169,11 @@ def _(ctx):
     app = _app()
     app.save_golden({"pixelSize": 5, "layers": [], "v": 1})
     path = Path(app.config.storage_dir) / "golden.json"
-    assert path.is_file()
-    # Second save replaces atomically
+    assert not path.is_file()
+    # Second save replaces RAM only; still no disk file (HA Store owns durability).
     app.save_golden({"pixelSize": 5, "layers": [], "v": 2})
-    assert '"v": 2' in path.read_text(encoding="utf-8")
+    assert not path.is_file()
+    assert app._golden and app._golden.get("v") == 2
 
 
 @case("F42-S07")
@@ -198,15 +202,11 @@ def _(ctx):
 
 @case("F42-S10")
 def _(ctx):
-    app = _app()
-    # Simulate read-only by pointing to a non-writable fake via chmod if possible
-    p = Path(app.config.storage_dir)
-    p.chmod(0o555)
-    try:
-        ready = app.ready()
-        assert ready["storage_writable"] is False or ready["ok"] is False
-    finally:
-        p.chmod(0o755)
+    # Auth token is always required (not only on open bind).
+    with pytest.raises(CommandError):
+        AddonConfig(auth_token=None).validate()
+    with pytest.raises(CommandError):
+        AddonConfig(auth_token="").validate()
 
 
 @case("F42-S11")
@@ -302,8 +302,14 @@ def _(ctx):
     with pytest.raises(CommandError):
         AddonConfig(
             match_backend="embedded",
-            bind_host="0.0.0.0",
+            bind_host="127.0.0.1",
             auth_token=None,
+        ).validate()
+    with pytest.raises(CommandError):
+        AddonConfig(
+            match_backend="embedded",
+            bridge_token="",
+            auth_token="cmd-token",
         ).validate()
 
 

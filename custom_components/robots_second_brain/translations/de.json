@@ -1,9 +1,34 @@
 {
   "config": {
     "step": {
+      "intro": {
+        "title": "RobotsSecondBrain",
+        "description": "Zuerst das Docker-Hirn auf einem GPU-Host starten (TLS + Tokens). Karten-Matching erwartet NVIDIA CUDA; nur CPU ist bewusst langsam. Deploy: {docs_deploy} — Compose: {docs_compose}. Grundrisse bleiben in Home Assistant; das Hirn ist austauschbar."
+      },
+      "brain": {
+        "title": "Hirn-Verbindung",
+        "description": "https://-URL zum Hirn-Container. Access- und Bridge-Token mindestens 16 Zeichen. SSL-Prüfung nur bei privatem Self-Signed-Lab-Zertifikat abschalten.",
+        "data": {
+          "addon_url": "Hirn-URL (https://host:8443)",
+          "addon_token": "Access-Token (Bearer)",
+          "bridge_token": "Bridge-Token",
+          "brain_verify_ssl": "TLS-Zertifikat prüfen"
+        }
+      },
+      "valetudo": {
+        "title": "Valetudo-Asset",
+        "description": "Einen Valetudo-Sauger anbinden. Zugangsdaten bleiben in Home Assistant.",
+        "data": {
+          "name": "Name",
+          "vacuum_entity": "Vacuum-Entity",
+          "valetudo_host": "Valetudo-Host (IP oder Hostname)",
+          "valetudo_username": "Valetudo-Benutzername",
+          "valetudo_password": "Valetudo-Passwort"
+        }
+      },
       "user": {
         "title": "RobotsSecondBrain",
-        "description": "Valetudo-Sauger und HTTP-API verbinden. Matching und Zonen-Umrechnung laufen in Home Assistant.",
+        "description": "Zuerst das Docker-Hirn starten, dann fortfahren.",
         "data": {
           "name": "Name",
           "vacuum_entity": "Vacuum-Entity",
@@ -15,7 +40,12 @@
     },
     "error": {
       "cannot_connect": "Valetudo nicht erreichbar oder Login fehlgeschlagen",
-      "invalid_map": "Antwort von Valetudo, aber die Karte sieht unerwartet aus"
+      "invalid_map": "Antwort von Valetudo, aber die Karte sieht unerwartet aus",
+      "invalid_brain_url": "Vollständige http(s)-Hirn-URL eingeben",
+      "http_not_loopback": "Für Nicht-Localhost https:// verwenden",
+      "weak_token": "Access- und Bridge-Token mindestens 16 Zeichen",
+      "brain_unreachable": "Hirn nicht erreichbar (TLS, URL oder Netz)",
+      "brain_not_ready": "Hirn antwortet, ist aber nicht bereit"
     },
     "abort": {
       "already_configured": "Dieser Sauger ist bereits eingerichtet"
@@ -24,13 +54,16 @@
   "options": {
     "step": {
       "init": {
-        "title": "Match-Optionen",
+        "title": "Hirn- und Match-Optionen",
         "data": {
+          "addon_url": "Hirn-URL (https://…)",
+          "addon_token": "Access-Token",
+          "bridge_token": "Bridge-Token",
+          "brain_verify_ssl": "TLS-Zertifikat prüfen",
           "min_confidence_post": "Mindest-Übereinstimmung nach Kartierfahrt (Workflow 1)",
           "min_confidence_early": "Mindest-Übereinstimmung für frühen Abbruch (Workflow 2)",
           "enable_early_match": "Frühen Match während Full Clean erlauben (Workflow 2)",
-          "gpu_match_url": "GPU-Match-Dienst URL (leer = nur lokaler CPU-Matcher)",
-          "gpu_match_mode": "GPU-Match-Modus (particle = Wandfilter, grid = Feinsuche)"
+          "gpu_match_mode": "Match-Modus im Hirn (particle = Wandfilter, grid = Feinsuche)"
         }
       }
     }
@@ -38,15 +71,15 @@
   "entity": {
     "sensor": {
       "match_confidence": { "name": "Match-Übereinstimmung" },
-      "transform_dx": { "name": "Verschiebung X" },
-      "transform_dy": { "name": "Verschiebung Y" },
-      "transform_theta": { "name": "Drehwinkel" },
+      "transform_dx": { "name": "Transform dx" },
+      "transform_dy": { "name": "Transform dy" },
+      "transform_theta": { "name": "Transform-Winkel" },
       "session_phase": { "name": "Session-Phase" },
-      "room_count": { "name": "Anzahl Räume" },
+      "room_count": { "name": "Raumanzahl" },
       "has_golden_map": { "name": "Golden Map gespeichert" },
       "has_previous_golden": { "name": "Vorherige Golden Map verfügbar" },
       "golden_updated_at": { "name": "Golden Map aktualisiert" },
-      "voice_status": { "name": "Sprach-Status" }
+      "voice_status": { "name": "Voice-Status" }
     }
   }
 }

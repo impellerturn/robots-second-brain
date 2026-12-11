@@ -21,6 +21,10 @@ build/
 .env
 .env.*
 !.env.example
+deploy/.env
+deploy/certs/
+deploy/docker-compose.override.yml
+!deploy/env.example
 
 # Personal / author-only (never ship publicly)
 testdata/private/

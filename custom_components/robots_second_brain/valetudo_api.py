@@ -193,6 +193,10 @@ class ValetudoApi:
         self._base = f"{parsed.scheme or 'http'}://{netloc.rstrip('/')}"
         self._auth = BasicAuth(username, password) if username else None
         self._timeout = ClientTimeout(total=timeout_seconds)
+        # Level heard before our command. We set 0 only for that one call,
+        # then write this value straight back.
+        self._saved_speaker_volume: int | None = None
+        self._speaker_unsupported = False
 
     async def get_map(self) -> dict[str, Any]:
         return await self._request_json("GET", "/api/v2/robot/state/map")
@@ -201,23 +205,94 @@ class ValetudoApi:
         """Robot status payload (value: idle/docked/cleaning/going/…)."""
         return await self._request_json("GET", "/api/v2/robot/state")
 
+    async def read_speaker_volume(self) -> int | None:
+        """Current speaker volume, or None when the robot has no speaker API."""
+        if getattr(self, "_speaker_unsupported", False):
+            return None
+        try:
+            payload = await self._request_json(
+                "GET",
+                "/api/v2/robot/capabilities/SpeakerVolumeControlCapability",
+            )
+        except ValetudoApiError as err:
+            if "-> 404:" in str(err):
+                self._speaker_unsupported = True
+            _LOGGER.debug("speaker volume read skipped: %s", err)
+            return None
+        raw = payload.get("volume")
+        if raw is None:
+            return None
+        return max(0, min(100, int(raw)))
+
+    async def set_speaker_volume(self, volume: int) -> None:
+        """Set the speaker. Failures are logged and swallowed."""
+        if getattr(self, "_speaker_unsupported", False):
+            return
+        level = max(0, min(100, int(volume)))
+        try:
+            await self._request_json(
+                "PUT",
+                "/api/v2/robot/capabilities/SpeakerVolumeControlCapability",
+                json={"action": "set_volume", "value": level},
+            )
+        except ValetudoApiError as err:
+            if "-> 404:" in str(err):
+                self._speaker_unsupported = True
+            _LOGGER.debug("speaker volume %s skipped: %s", level, err)
+
+    async def quiet_speaker(self) -> None:
+        """Read the current level, then force 0. Safe to call on every command."""
+        if getattr(self, "_speaker_unsupported", False):
+            return
+        current = await self.read_speaker_volume()
+        if current is not None and current > 0:
+            self._saved_speaker_volume = current
+        await self.set_speaker_volume(0)
+
+    async def restore_speaker(self) -> None:
+        """Write the level from before this command back."""
+        saved = getattr(self, "_saved_speaker_volume", None)
+        if getattr(self, "_speaker_unsupported", False) or saved is None:
+            return
+        await self.set_speaker_volume(saved)
+
     async def goto(self, x_cm: float, y_cm: float) -> None:
-        await self._request_json(
-            "PUT",
-            "/api/v2/robot/capabilities/GoToLocationCapability",
-            json={
-                "action": "goto",
-                "coordinates": {"x": float(x_cm), "y": float(y_cm)},
-            },
-        )
+        await self.quiet_speaker()
+        try:
+            self._note_motion()
+            await self._request_json(
+                "PUT",
+                "/api/v2/robot/capabilities/GoToLocationCapability",
+                json={
+                    "action": "goto",
+                    "coordinates": {"x": float(x_cm), "y": float(y_cm)},
+                },
+            )
+        finally:
+            await self.restore_speaker()
+
+    def _note_motion(self) -> None:
+        hook = getattr(self, "on_motion_command", None)
+        if callable(hook):
+            hook()
+
+    def _note_basic(self, action: str) -> None:
+        hook = getattr(self, "on_basic_control", None)
+        if callable(hook):
+            hook(action)
 
     async def basic_control(self, action: str) -> None:
         """action: start | stop | home | pause."""
-        await self._request_json(
-            "PUT",
-            "/api/v2/robot/capabilities/BasicControlCapability",
-            json={"action": action},
-        )
+        await self.quiet_speaker()
+        try:
+            self._note_basic(action)
+            await self._request_json(
+                "PUT",
+                "/api/v2/robot/capabilities/BasicControlCapability",
+                json={"action": action},
+            )
+        finally:
+            await self.restore_speaker()
 
     async def start_zone_cleanup(
         self,
@@ -250,15 +325,20 @@ class ValetudoApi:
             )
         # Valetudo ZoneCleaningCapability enum is ``clean`` (not ``start``).
         # ``action: start`` returns 400 and the robot stays idle after approach.
-        await self._request_json(
-            "PUT",
-            "/api/v2/robot/capabilities/ZoneCleaningCapability",
-            json={
-                "action": "clean",
-                "iterations": max(1, int(iterations)),
-                "zones": zones,
-            },
-        )
+        await self.quiet_speaker()
+        try:
+            self._note_motion()
+            await self._request_json(
+                "PUT",
+                "/api/v2/robot/capabilities/ZoneCleaningCapability",
+                json={
+                    "action": "clean",
+                    "iterations": max(1, int(iterations)),
+                    "zones": zones,
+                },
+            )
+        finally:
+            await self.restore_speaker()
 
     async def _request_json(
         self,

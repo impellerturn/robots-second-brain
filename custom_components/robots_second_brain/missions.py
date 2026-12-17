@@ -32,7 +32,11 @@ from .map_io import (
     parse_map,
     path_since_baseline,
 )
-from .mission_fsm import MissionRunController, MissionTransitionError
+from .mission_fsm import (
+    MissionRunController,
+    MissionTransitionError,
+    terminal_run_status,
+)
 from .navigation import NoPathError
 from .shapes import rect_golden_to_live, transform_polygon
 from .valetudo_api import ValetudoApiError
@@ -740,30 +744,16 @@ class MissionManager:
             await self._async_replan_pass(mission, run, assets)
 
             fsm = self.active_run_fsm
+            phase = None
             if fsm is not None and fsm.run_id == run.run_id:
                 fsm.finalize_if_done()
-                if fsm.phase in {"completed", "partial", "failed", "cancelled"}:
-                    run.status = fsm.phase
-                elif run.blocked_room_ids and run.cleaned_room_ids:
-                    run.status = "partial"
-                elif run.blocked_room_ids or (
-                    run.failed_room_ids and not run.cleaned_room_ids
-                ):
-                    run.status = "failed"
-                elif run.failed_room_ids:
-                    run.status = "partial"
-                else:
-                    run.status = "completed"
-            elif run.blocked_room_ids and run.cleaned_room_ids:
-                run.status = "partial"
-            elif run.blocked_room_ids and not run.cleaned_room_ids:
-                run.status = "failed"
-            elif run.failed_room_ids and not run.cleaned_room_ids:
-                run.status = "failed"
-            elif run.failed_room_ids:
-                run.status = "partial"
-            else:
-                run.status = "completed"
+                phase = fsm.phase
+            run.status = terminal_run_status(
+                fsm_phase=phase,
+                cleaned=bool(run.cleaned_room_ids),
+                failed=bool(run.failed_room_ids),
+                blocked=bool(run.blocked_room_ids),
+            )
         except asyncio.CancelledError:
             run.status = "cancelled"
             raise
@@ -1313,6 +1303,12 @@ class MissionManager:
                     else:
                         run.failed_room_ids.append(room_id)
                         run.error = str(err)
+                        self._fsm_asset_event(
+                            entry_id,
+                            "room_blocked",
+                            room_id=room_id,
+                            reason=str(err),
+                        )
                         _LOGGER.warning(
                             "Mission room %s failed: %s", room_id, err
                         )
@@ -1320,6 +1316,12 @@ class MissionManager:
                 except Exception as err:  # noqa: BLE001
                     run.failed_room_ids.append(room_id)
                     run.error = str(err)
+                    self._fsm_asset_event(
+                        entry_id,
+                        "room_blocked",
+                        room_id=room_id,
+                        reason=str(err),
+                    )
                     _LOGGER.warning("Mission room %s failed: %s", room_id, err)
                     continue
 

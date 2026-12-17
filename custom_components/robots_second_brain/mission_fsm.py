@@ -10,6 +10,30 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass, field
 from typing import Any, Iterable
 
+_TERMINAL_RUN = frozenset({"completed", "partial", "failed", "cancelled"})
+
+
+def terminal_run_status(
+    *,
+    fsm_phase: str | None,
+    cleaned: bool,
+    failed: bool,
+    blocked: bool,
+) -> str:
+    """Final run status. A failed room keeps the run off ``completed``."""
+    if fsm_phase == "cancelled":
+        return "cancelled"
+    if failed:
+        return "partial" if cleaned else "failed"
+    if fsm_phase in _TERMINAL_RUN:
+        return fsm_phase
+    if blocked and cleaned:
+        return "partial"
+    if blocked:
+        return "failed"
+    return "completed"
+
+
 MISSION_PHASES = (
     "idle",
     "planning",

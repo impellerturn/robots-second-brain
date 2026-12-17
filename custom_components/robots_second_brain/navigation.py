@@ -31,6 +31,46 @@ from .valetudo_api import ValetudoApi, ValetudoApiError, robot_status_from_state
 _LOGGER = logging.getLogger(__name__)
 
 Point = tuple[float, float]
+# Pose change that refreshes the stall timer. A detour no longer has to
+# shrink the distance to the room centre.
+MOTION_STALL_RESET_CM = 8.0
+
+
+def extend_stall_deadline(
+    deadline: float,
+    now: float,
+    timeout_s: float,
+    *,
+    dist_goal: float | None,
+    last_dist: float | None,
+    pose: Point | None,
+    last_pose: Point | None,
+    frozen: bool,
+    motion_cm: float = MOTION_STALL_RESET_CM,
+) -> tuple[float, float | None, Point | None]:
+    """Refresh the stall deadline while the robot moves or the wait is frozen.
+
+    Frozen covers our own stop and a pause button: those seconds must not
+    count. Motion covers a detour whose distance to the goal stays flat or
+    grows. Getting closer still refreshes the deadline too.
+    """
+    if frozen:
+        baseline = last_pose if last_pose is not None else pose
+        return now + timeout_s, last_dist, baseline
+    new_deadline = deadline
+    new_dist = last_dist
+    new_pose = last_pose
+    if pose is not None and last_pose is not None:
+        moved = math.hypot(pose[0] - last_pose[0], pose[1] - last_pose[1])
+        if moved >= motion_cm:
+            new_deadline = max(new_deadline, now + timeout_s)
+            new_pose = pose
+    elif pose is not None:
+        new_pose = pose
+    if dist_goal is not None and (last_dist is None or dist_goal < last_dist - 1.0):
+        new_dist = dist_goal
+        new_deadline = max(new_deadline, now + timeout_s)
+    return new_deadline, new_dist, new_pose
 
 
 class NoPathError(ValetudoApiError):
@@ -232,6 +272,12 @@ class NavigationController:
         self.progress = NavigationProgress(status="idle")
         # Optional gate from coordinator: True while user paused the action (F34).
         self.pause_gate: Callable[[], bool] | None = None
+        # True while our own stop/home mark is open, so that pause does not eat
+        # the stall timer.
+        self.stall_frozen: Callable[[], bool] | None = None
+        # (status, flag) -> ours | robot_dock | user_pause | user_home | ...
+        self.status_observer: Callable[[str, str], str] | None = None
+        self.on_activity_start: Callable[[], None] | None = None
 
     def hold_motion(self) -> None:
         """Block new GoTo commands until ``release_motion`` (user cancel)."""
@@ -613,6 +659,9 @@ class NavigationController:
 
         async def _body() -> None:
             nonlocal goal
+            if self.on_activity_start:
+                self.on_activity_start()
+
             async def _notify() -> None:
                 if on_progress:
                     result = on_progress(self.progress.to_dict())
@@ -670,6 +719,7 @@ class NavigationController:
 
             deadline = asyncio.get_running_loop().time() + self.waypoint_timeout
             last_progress_dist = None
+            last_motion_pose: Point | None = None
 
             while True:
                 raw = await self._api.get_map()
@@ -686,21 +736,45 @@ class NavigationController:
                         f"goal ({goal[0]:.0f},{goal[1]:.0f})"
                     )
 
-                # F34: user pause — do not treat Valetudo ``paused`` as arrival
-                # and do not issue a new GoTo until resumed.
-                if self.pause_gate and self.pause_gate():
-                    self.progress.message = "Paused — waiting to resume"
-                    await _notify()
-                    await asyncio.sleep(self.poll_seconds)
-                    continue
+                if self.status_observer is not None:
+                    verdict = self.status_observer(status_value, _status_flag)
+                    if verdict == "user_home":
+                        self.progress.status = "cancelled"
+                        self.progress.message = "Home button during navigation"
+                        self.hold_motion()
+                        await _notify()
+                        raise asyncio.CancelledError
 
                 now = asyncio.get_running_loop().time()
+                user_paused = bool(self.pause_gate and self.pause_gate())
+                frozen = user_paused or bool(self.stall_frozen and self.stall_frozen())
+                dist_now = None
+                if robot is not None:
+                    dist_now = math.hypot(robot[0] - goal[0], robot[1] - goal[1])
+                deadline, last_progress_dist, last_motion_pose = extend_stall_deadline(
+                    deadline,
+                    now,
+                    self.waypoint_timeout,
+                    dist_goal=dist_now,
+                    last_dist=last_progress_dist,
+                    pose=robot,
+                    last_pose=last_motion_pose,
+                    frozen=frozen,
+                )
                 if absolute_deadline is not None and now > absolute_deadline:
                     elapsed = now - started_at
                     raise ValetudoApiError(
                         f"Navigation time budget exceeded "
                         f"({elapsed:.0f}s / {self.max_duration_s:.0f}s) — giving up"
                     )
+                # Our stop or a pause button: do not send another GoTo and do
+                # not let the stall timer expire.
+                if frozen:
+                    if user_paused:
+                        self.progress.message = "Paused — waiting to resume"
+                    await _notify()
+                    await asyncio.sleep(self.poll_seconds)
+                    continue
                 if now > deadline:
                     raise ValetudoApiError(
                         f"Timeout waiting for goal at ({goal[0]:.0f},{goal[1]:.0f})"
@@ -1426,14 +1500,6 @@ class NavigationController:
                     self.progress.target_cm = current_target
                     self.progress.path_cm = list(route)
                     await _notify()
-
-                # Extend deadline only when the robot gets closer to the goal.
-                if last_progress_dist is None or dist_goal < last_progress_dist - 1.0:
-                    last_progress_dist = dist_goal
-                    deadline = max(
-                        deadline,
-                        asyncio.get_running_loop().time() + self.waypoint_timeout,
-                    )
 
                 await asyncio.sleep(self.poll_seconds)
 

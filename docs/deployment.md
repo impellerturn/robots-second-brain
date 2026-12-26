@@ -17,13 +17,13 @@ From the repo:
 ```bash
 cd deploy
 cp env.example .env   # set RSB_AUTH_TOKEN and RSB_BRIDGE_TOKEN (≥16 chars each)
-./scripts/gen-dev-certs.sh brain.example
+./scripts/gen-dev-certs.sh brain.example 192.0.2.10
 docker compose build
 docker compose up -d
 curl -k -sS https://127.0.0.1:8443/health
 ```
 
-TLS files are `deploy/certs/fullchain.pem` and `privkey.pem`, mounted into the container. Replace them with your own certificates when you leave lab self-signed mode.
+TLS files are `deploy/certs/fullchain.pem` and `privkey.pem`, mounted into the container. Replace them with your own certificates when you leave lab self-signed mode. Pass your brain hostname and its LAN address to `gen-dev-certs.sh`. The values in the example (`brain.example`, `192.0.2.10`) are documentation placeholders. `192.0.2.10` belongs to the TEST-NET-1 range reserved for examples.
 
 Compose file: [deploy/docker-compose.yml](../deploy/docker-compose.yml).
 

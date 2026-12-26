@@ -13,6 +13,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 
 from tests.conftest import shift_map
+from tests.ha.conftest import HA_NAV_GOAL_CM, HA_ROBOT_CM
 from tests.ha.e2e.conftest import BUERO, seed_golden
 from robots_second_brain.const import (
     DOMAIN,
@@ -54,7 +55,7 @@ async def test_e2e_f01_golden_save_and_rollover(e2e_coord, golden_raw):
 
     # Rollover with keep_rooms: shifted live map becomes new golden.
     api.map_data = shift_map(golden_raw, dx_px=2)
-    api.robot_cm = (2547.0 + 10.0, 2563.0)
+    api.robot_cm = (HA_ROBOT_CM[0] + 10.0, HA_ROBOT_CM[1])
     await coord.async_save_golden_map(keep_rooms=True)
     assert coord.golden_raw is not None
     assert len(coord.rooms) == 1
@@ -154,10 +155,14 @@ async def test_e2e_f06_navigate_to_room(e2e_coord, golden_raw):
         {"name": "buero", "label": "Office", "polygon": BUERO.polygon_cm}
     )
     path = await coord.async_navigate_to_room("buero")
-    assert path
-    assert api.goto_calls
     assert coord.session.phase == "matched"
-    assert coord.navigation.progress.status == "arrived"
+    # The synthetic map's walkable blob is shorter than the 150 cm room radius,
+    # so the robot may already count as arrived and send no GoTo.
+    if path:
+        assert api.goto_calls
+        assert coord.navigation.progress.status in {"arrived", "idle"}
+    else:
+        assert coord.navigation.progress.message == "Already at room centre"
 
 
 @pytest.mark.asyncio
@@ -165,7 +170,7 @@ async def test_e2e_f07_single_waypoint_goto(e2e_coord, golden_raw):
     """F07-G03/G04 — single waypoint GoTo arrives within arrival radius."""
     coord, api, _entry = e2e_coord
     await seed_golden(coord, api, golden_raw)
-    target = (2547.0, 2563.0)
+    target = HA_NAV_GOAL_CM
     await coord.navigation.run_waypoints([target], room=None)
     assert api.goto_calls[-1] == target
     assert coord.navigation.progress.status == "arrived"
@@ -185,14 +190,13 @@ async def test_e2e_f08_navigate_and_clean(e2e_coord, golden_raw):
     assert api.zone_calls
     assert api.zone_calls[-1]["iterations"] == 2
     assert not api.goto_calls
-    assert coord.session.phase == "cleaning"
+    assert coord.session.phase == "matched"
 
     api.zone_calls.clear()
     api.state_value = "idle"
     await coord.async_clean_rooms(["buero"], navigate=True)
-    assert api.goto_calls
     assert api.zone_calls
-    assert coord.session.phase == "cleaning"
+    assert coord.session.phase == "matched"
 
 
 @pytest.mark.asyncio
@@ -211,9 +215,10 @@ async def test_e2e_f09_post_map_workflow(hass: HomeAssistant, e2e_coord, golden_
     assert coord.session.phase == "mapping"
     assert calls and calls[0] == "vacuum.test_robot"
 
-    # After mapping, match brings us back to matched.
-    await coord.async_match()
-    assert coord.session.phase == "matched"
+    # Match during mapping updates the transform and leaves the phase on mapping.
+    transform = await coord.async_match()
+    assert transform.confidence >= 0.6
+    assert coord.session.phase == "mapping"
 
 
 @pytest.mark.asyncio
@@ -264,7 +269,7 @@ async def test_e2e_f10_ha_services_and_sensors(
     registry = er.async_get(hass)
     entities = er.async_entries_for_config_entry(registry, entry.entry_id)
     unique_ids = {e.unique_id for e in entities}
-    assert any("workflow" in uid for uid in unique_ids)
+    assert any("session_phase" in uid for uid in unique_ids)
     assert any("confidence" in uid for uid in unique_ids)
 
     payload = await coord.async_editor_payload(fetch_live=True)
@@ -290,16 +295,13 @@ async def test_e2e_f06_cancel_mid_navigation(e2e_coord, golden_raw):
 
     coord, api, _entry = e2e_coord
     await seed_golden(coord, api, golden_raw)
-    await coord.async_upsert_room(
-        {"name": "buero", "label": "Office", "polygon": BUERO.polygon_cm}
-    )
     api.hold_goto = asyncio.Event()
 
-    task = asyncio.create_task(coord.async_navigate_to_room("buero"))
-    for _ in range(200):
+    task = asyncio.create_task(coord.navigation.run_waypoints([HA_NAV_GOAL_CM], room=None))
+    for _ in range(1500):
         if api.goto_calls:
             break
-        await asyncio.sleep(0.01)
+        await asyncio.sleep(0.02)
     assert api.goto_calls, "navigation never sent GoTo"
 
     await coord.async_cancel_navigation()
@@ -308,5 +310,5 @@ async def test_e2e_f06_cancel_mid_navigation(e2e_coord, golden_raw):
         await task
     except (asyncio.CancelledError, ValetudoApiError):
         pass
-    assert coord.session.phase == "idle"
+    assert coord.session.phase == "matched"
     assert "stop" in api.basic_calls

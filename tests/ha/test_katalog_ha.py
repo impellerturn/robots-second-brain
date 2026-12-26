@@ -16,6 +16,10 @@ from pytest_homeassistant.common import MockConfigEntry
 
 from tests.katalog_ha_ids import HA_KATALOG_IDS
 from robots_second_brain.const import (
+    CONF_ADDON_TOKEN,
+    CONF_ADDON_URL,
+    CONF_BRAIN_VERIFY_SSL,
+    CONF_BRIDGE_TOKEN,
     CONF_ENABLE_EARLY_MATCH,
     CONF_MIN_CONFIDENCE_EARLY,
     CONF_MIN_CONFIDENCE_POST,
@@ -39,13 +43,51 @@ def test_ha_katalog_inventory_complete() -> None:
     assert len(HA_KATALOG_IDS) >= 60
 
 
+_TEST_BRAIN = {
+    CONF_ADDON_URL: "http://127.0.0.1:8443",
+    CONF_ADDON_TOKEN: "test-access-token",
+    CONF_BRIDGE_TOKEN: "test-bridge-token",
+    CONF_BRAIN_VERIFY_SSL: False,
+}
+
+
+async def _advance_to_valetudo(hass: HomeAssistant) -> dict:
+    """Walk the install wizard up to the Valetudo step."""
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": "user"}
+    )
+    assert result["type"] is FlowResultType.FORM
+    assert result["step_id"] == "intro"
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {})
+    assert result["step_id"] == "brain"
+    with patch(
+        "custom_components.robots_second_brain.config_flow.AddonClient.health",
+        new_callable=AsyncMock,
+        return_value={"ok": True},
+    ), patch(
+        "robots_second_brain.config_flow.AddonClient.health",
+        new_callable=AsyncMock,
+        return_value={"ok": True},
+    ):
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], _TEST_BRAIN
+        )
+    assert result["step_id"] == "valetudo"
+    return result
+
+
 async def test_f10_g01_config_flow_creates_entry(
     hass: HomeAssistant, mock_valetudo_api, golden_raw
 ) -> None:
     """F10-G01"""
     with (
         patch(
-            "custom_components.robots_second_brain.config_flow._validate_connection",
+            "custom_components.robots_second_brain.config_flow._validate_valetudo",
+            new_callable=AsyncMock,
+            return_value={},
+        ),
+        patch(
+            "robots_second_brain.config_flow._validate_valetudo",
             new_callable=AsyncMock,
             return_value={},
         ),
@@ -53,11 +95,12 @@ async def test_f10_g01_config_flow_creates_entry(
             "custom_components.robots_second_brain.coordinator.ValetudoApi",
             return_value=mock_valetudo_api,
         ),
+        patch(
+            "robots_second_brain.coordinator.ValetudoApi",
+            return_value=mock_valetudo_api,
+        ),
     ):
-        result = await hass.config_entries.flow.async_init(
-            DOMAIN, context={"source": "user"}
-        )
-        assert result["type"] is FlowResultType.FORM
+        result = await _advance_to_valetudo(hass)
         result2 = await hass.config_entries.flow.async_configure(
             result["flow_id"],
             {
@@ -139,6 +182,7 @@ async def test_f10_g09_multiple_entries(hass: HomeAssistant, mock_valetudo_api, 
         title="A",
         data={**mock_config_entry_data, CONF_VACUUM_ENTITY: "vacuum.a"},
         unique_id=f"{DOMAIN}_vacuum.a",
+        version=2,
     )
     e2 = MockConfigEntry(
         domain=DOMAIN,
@@ -149,8 +193,17 @@ async def test_f10_g09_multiple_entries(hass: HomeAssistant, mock_valetudo_api, 
             CONF_VALETUDO_HOST: "http://127.0.0.1:8081",
         },
         unique_id=f"{DOMAIN}_vacuum.b",
+        version=2,
     )
-    with patch("robots_second_brain.coordinator.ValetudoApi", return_value=mock_valetudo_api):
+    with patch("robots_second_brain.coordinator.ValetudoApi", return_value=mock_valetudo_api), patch(
+        "custom_components.robots_second_brain.ha_setup.AddonClient.health",
+        new_callable=AsyncMock,
+        return_value={"ok": True},
+    ), patch(
+        "robots_second_brain.ha_setup.AddonClient.health",
+        new_callable=AsyncMock,
+        return_value={"ok": True},
+    ):
         e1.add_to_hass(hass)
         assert await hass.config_entries.async_setup(e1.entry_id)
         await hass.async_block_till_done()
@@ -165,7 +218,7 @@ async def test_f10_g09_multiple_entries(hass: HomeAssistant, mock_valetudo_api, 
 async def test_f10_s01_config_missing_vacuum(hass: HomeAssistant, mock_valetudo_api) -> None:
     """F10-S01"""
     with patch("robots_second_brain.config_flow.ValetudoApi", return_value=mock_valetudo_api):
-        result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
+        result = await _advance_to_valetudo(hass)
         with pytest.raises(vol.Invalid):
             await hass.config_entries.flow.async_configure(
                 result["flow_id"],
@@ -176,12 +229,12 @@ async def test_f10_s01_config_missing_vacuum(hass: HomeAssistant, mock_valetudo_
 def _patch_validate(return_value: dict):
     return (
         patch(
-            "custom_components.robots_second_brain.config_flow._validate_connection",
+            "custom_components.robots_second_brain.config_flow._validate_valetudo",
             new_callable=AsyncMock,
             return_value=return_value,
         ),
         patch(
-            "robots_second_brain.config_flow._validate_connection",
+            "robots_second_brain.config_flow._validate_valetudo",
             new_callable=AsyncMock,
             return_value=return_value,
         ),
@@ -191,7 +244,7 @@ def _patch_validate(return_value: dict):
 async def test_f10_s02_config_empty_host(hass: HomeAssistant) -> None:
     """F10-S02 / F01-S24"""
     with _patch_validate({"base": "cannot_connect"})[0], _patch_validate({"base": "cannot_connect"})[1]:
-        result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
+        result = await _advance_to_valetudo(hass)
         result2 = await hass.config_entries.flow.async_configure(
             result["flow_id"],
             {
@@ -206,7 +259,7 @@ async def test_f10_s02_config_empty_host(hass: HomeAssistant) -> None:
 async def test_f10_s03_cannot_connect(hass: HomeAssistant) -> None:
     """F10-S03"""
     with _patch_validate({"base": "cannot_connect"})[0], _patch_validate({"base": "cannot_connect"})[1]:
-        result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
+        result = await _advance_to_valetudo(hass)
         result2 = await hass.config_entries.flow.async_configure(
             result["flow_id"],
             {
@@ -221,7 +274,7 @@ async def test_f10_s03_cannot_connect(hass: HomeAssistant) -> None:
 async def test_f10_s04_invalid_map(hass: HomeAssistant) -> None:
     """F10-S04"""
     with _patch_validate({"base": "invalid_map"})[0], _patch_validate({"base": "invalid_map"})[1]:
-        result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
+        result = await _advance_to_valetudo(hass)
         result2 = await hass.config_entries.flow.async_configure(
             result["flow_id"],
             {
@@ -237,7 +290,7 @@ async def test_f10_s05_already_configured(
 ) -> None:
     """F10-S05 / F01-S23"""
     with patch("robots_second_brain.config_flow.ValetudoApi", return_value=mock_valetudo_api):
-        result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
+        result = await _advance_to_valetudo(hass)
         result2 = await hass.config_entries.flow.async_configure(
             result["flow_id"],
             {
@@ -254,13 +307,22 @@ async def test_f10_s06_service_needs_entry_id_when_multiple(
 ) -> None:
     """F10-S06"""
     entries = []
-    with patch("robots_second_brain.coordinator.ValetudoApi", return_value=mock_valetudo_api):
+    with patch("robots_second_brain.coordinator.ValetudoApi", return_value=mock_valetudo_api), patch(
+        "custom_components.robots_second_brain.ha_setup.AddonClient.health",
+        new_callable=AsyncMock,
+        return_value={"ok": True},
+    ), patch(
+        "robots_second_brain.ha_setup.AddonClient.health",
+        new_callable=AsyncMock,
+        return_value={"ok": True},
+    ):
         for name in ("vacuum.a", "vacuum.b"):
             e = MockConfigEntry(
                 domain=DOMAIN,
                 title=name,
                 data={**mock_config_entry_data, CONF_VACUUM_ENTITY: name},
                 unique_id=f"{DOMAIN}_{name}",
+                version=2,
             )
             e.add_to_hass(hass)
             assert await hass.config_entries.async_setup(e.entry_id)

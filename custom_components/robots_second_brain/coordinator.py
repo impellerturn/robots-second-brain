@@ -75,6 +75,7 @@ from .const import (
 from .addon_client import AddonClientError
 from .gpu_match_client import transform_from_result, walls_payload
 from .map_io import ValetudoMap, parse_map
+from .button_attribution import ButtonAttribution
 from .navigation import NoPathError
 from .session_fsm import AssetSessionController, SessionTransitionError
 from .nav_path_paint import (
@@ -177,7 +178,13 @@ class MapMatcherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # User pause from the card (F34): robot paused, loops must not treat
         # Valetudo ``paused`` as arrival / zone-done.
         self._action_paused: bool = False
+        self.buttons = ButtonAttribution()
+        self._api.on_basic_control = self.buttons.note_self_command  # type: ignore[attr-defined]
+        self._api.on_motion_command = self.buttons.note_motion  # type: ignore[attr-defined]
         self.navigation.pause_gate = lambda: self._action_paused
+        self.navigation.stall_frozen = self.buttons.mark_open
+        self.navigation.status_observer = self._observe_nav_buttons
+        self.navigation.on_activity_start = self.buttons.begin_activity
         # User pressed „Aktuelle Aktion abbrechen“. Stays set until the next
         # explicit user command so a mission/clean loop cannot start the next leg.
         self._user_stop: bool = False
@@ -999,6 +1006,43 @@ class MapMatcherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                         break
             if involved:
                 manager.settle_cancelled_mission(mission)
+
+    def _classify_button(
+        self,
+        value: str,
+        flag: str,
+        *,
+        activity_open: bool,
+        expect_robot_dock: bool = False,
+    ) -> str:
+        """Apply a button verdict to the pause/stop latches. No extra command."""
+        verdict = self.buttons.observe(
+            value,
+            flag,
+            activity_open=activity_open,
+            expect_robot_dock=expect_robot_dock,
+        )
+        if verdict == "user_pause":
+            self._action_paused = True
+            self._session_apply("pause")
+        elif verdict == "user_resume":
+            self._action_paused = False
+            self._session_apply("resume")
+        elif verdict == "user_home":
+            self._user_stop = True
+            self.navigation.hold_motion()
+            self._session_apply("cancel")
+        return verdict
+
+    def _observe_nav_buttons(self, value: str, flag: str) -> str:
+        return self._classify_button(
+            value, flag, activity_open=True, expect_robot_dock=False
+        )
+
+    async def _mute_robot_announcement(self) -> None:
+        mute = getattr(self._api, "mute_through_announcement", None)
+        if callable(mute):
+            await mute()
 
     async def async_wait_if_user_paused(self) -> None:
         """Hold the mission/clean runner while the user pause is set.
@@ -2269,7 +2313,10 @@ class MapMatcherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 continue
             value, flag = robot_status_from_state(await self._api.get_state())
             if value in {"idle", "docked", "error"}:
+                await self._mute_robot_announcement()
                 return
+            if value in {"going", "moving"}:
+                await self._mute_robot_announcement()
             if is_returning_to_station(value, flag):
                 try:
                     await self._api.basic_control("stop")
@@ -2303,8 +2350,10 @@ class MapMatcherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # After zone end, Valetudo may idle briefly before starting dock return
         # (HA UI: "Returning to dock" == API ``returning``).
         dock_grace_s = 20.0
+        self.buttons.begin_activity()
         deadline = asyncio.get_running_loop().time() + timeout
         saw_active = False
+        end_muted = False
         # Give zone clean a moment to leave idle
         await asyncio.sleep(3)
         while asyncio.get_running_loop().time() < deadline:
@@ -2315,6 +2364,22 @@ class MapMatcherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 await asyncio.sleep(1)
                 continue
             value, flag = robot_status_from_state(await self._api.get_state())
+            expect_dock = bool(
+                saw_active
+                and (
+                    suppress_dock_return
+                    or is_returning_to_station(value, flag)
+                    or value == "docked"
+                )
+            )
+            self._classify_button(
+                value,
+                flag,
+                activity_open=True,
+                expect_robot_dock=expect_dock,
+            )
+            if self._user_stop:
+                raise asyncio.CancelledError
             if value == "error":
                 return
             # User/Valetudo pause must not finish the zone wait (F34-S06).
@@ -2324,10 +2389,20 @@ class MapMatcherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 continue
             if is_onboard_zone_cleaning(value, flag):
                 saw_active = True
-                # While cleaning, poll slower; once suppress is on and the job
-                # may end, we still need to notice returning quickly — 2 s.
-                await asyncio.sleep(2.0 if suppress_dock_return else 5.0)
+                # Poll fast enough to mute the completion sentence. A 5 s wait
+                # would let "Zoned cleaning completed" finish at full volume.
+                await asyncio.sleep(0.5)
                 continue
+            if (
+                saw_active
+                and not end_muted
+                and (
+                    value in {"idle", "docked"}
+                    or is_returning_to_station(value, flag)
+                )
+            ):
+                end_muted = True
+                await self._mute_robot_announcement()
             if value not in {"idle", "docked", ""}:
                 saw_active = True
             if (
@@ -2345,6 +2420,7 @@ class MapMatcherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 and value == "idle"
             ):
                 # Brief idle after zone — wait for delayed dock return.
+                self.buttons.begin_dock_grace(dock_grace_s)
                 grace_deadline = min(
                     deadline,
                     asyncio.get_running_loop().time() + dock_grace_s,
@@ -2354,6 +2430,16 @@ class MapMatcherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     value, flag = robot_status_from_state(
                         await self._api.get_state()
                     )
+                    self._classify_button(
+                        value,
+                        flag,
+                        activity_open=True,
+                        expect_robot_dock=True,
+                    )
+                    if self._user_stop:
+                        raise asyncio.CancelledError
+                    if self._action_paused:
+                        continue
                     if is_returning_to_station(value, flag) or value == "docked":
                         await self._stop_dock_return_until_clear(
                             timeout=30.0,

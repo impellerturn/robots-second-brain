@@ -26,7 +26,12 @@ from .const import (
 )
 from .map_io import ValetudoMap, parse_map
 from .transform import MapTransform, transform_delta_exceeds
-from .valetudo_api import ValetudoApi, ValetudoApiError, robot_status_from_state
+from .valetudo_api import (
+    SPEAKER_ARRIVAL_MUTE_CM,
+    ValetudoApi,
+    ValetudoApiError,
+    robot_status_from_state,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -529,6 +534,26 @@ class NavigationController:
         except ValetudoApiError:
             _LOGGER.debug("stop after cancel failed", exc_info=True)
 
+    async def _mute_arrival_announcement(
+        self,
+        robot: Point | None,
+        target: Point | None,
+        status_value: str,
+    ) -> None:
+        """Keep the speaker down while the robot closes on the GoTo point."""
+        if robot is None or target is None:
+            return
+        if status_value not in {"going", "moving"}:
+            return
+        if self.pause_gate and self.pause_gate():
+            return
+        dist = math.hypot(robot[0] - target[0], robot[1] - target[1])
+        if dist > SPEAKER_ARRIVAL_MUTE_CM:
+            return
+        mute = getattr(self._api, "mute_through_announcement", None)
+        if callable(mute):
+            await mute()
+
     async def _rate_limited_goto(self, x: float, y: float) -> None:
         if self._motion_hold:
             raise asyncio.CancelledError
@@ -729,6 +754,9 @@ class NavigationController:
                 self.progress.robot_cm = robot
                 state = await self._api.get_state()
                 status_value, _status_flag = robot_status_from_state(state)
+                await self._mute_arrival_announcement(
+                    robot, current_target or goal, status_value
+                )
 
                 if status_value in _ERROR_STATUSES:
                     raise ValetudoApiError(

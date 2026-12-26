@@ -1039,6 +1039,11 @@ class MapMatcherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             value, flag, activity_open=True, expect_robot_dock=False
         )
 
+    async def _mute_robot_announcement(self) -> None:
+        mute = getattr(self._api, "mute_through_announcement", None)
+        if callable(mute):
+            await mute()
+
     async def async_wait_if_user_paused(self) -> None:
         """Hold the mission/clean runner while the user pause is set.
 
@@ -2308,7 +2313,10 @@ class MapMatcherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 continue
             value, flag = robot_status_from_state(await self._api.get_state())
             if value in {"idle", "docked", "error"}:
+                await self._mute_robot_announcement()
                 return
+            if value in {"going", "moving"}:
+                await self._mute_robot_announcement()
             if is_returning_to_station(value, flag):
                 try:
                     await self._api.basic_control("stop")
@@ -2345,6 +2353,7 @@ class MapMatcherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.buttons.begin_activity()
         deadline = asyncio.get_running_loop().time() + timeout
         saw_active = False
+        end_muted = False
         # Give zone clean a moment to leave idle
         await asyncio.sleep(3)
         while asyncio.get_running_loop().time() < deadline:
@@ -2380,10 +2389,20 @@ class MapMatcherCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 continue
             if is_onboard_zone_cleaning(value, flag):
                 saw_active = True
-                # While cleaning, poll slower; once suppress is on and the job
-                # may end, we still need to notice returning quickly — 2 s.
-                await asyncio.sleep(2.0 if suppress_dock_return else 5.0)
+                # Poll fast enough to mute the completion sentence. A 5 s wait
+                # would let "Zoned cleaning completed" finish at full volume.
+                await asyncio.sleep(0.5)
                 continue
+            if (
+                saw_active
+                and not end_muted
+                and (
+                    value in {"idle", "docked"}
+                    or is_returning_to_station(value, flag)
+                )
+            ):
+                end_muted = True
+                await self._mute_robot_announcement()
             if value not in {"idle", "docked", ""}:
                 saw_active = True
             if (

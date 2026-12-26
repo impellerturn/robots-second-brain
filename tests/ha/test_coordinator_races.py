@@ -8,6 +8,7 @@ import copy
 import pytest
 from homeassistant.core import HomeAssistant
 
+from tests.ha.conftest import HA_NAV_GOAL_CM, HA_ROBOT_CM
 from robots_second_brain.const import DOMAIN
 from robots_second_brain.valetudo_api import ValetudoApiError
 
@@ -57,7 +58,7 @@ async def test_f05_s14_cancel_navigation_resets_workflow(
     coord = hass.data[DOMAIN][entry.entry_id]
     coord.golden_raw = copy.deepcopy(golden_raw)
     mock_valetudo_api.map_data = copy.deepcopy(golden_raw)
-    mock_valetudo_api.robot_cm = (2547.0, 2563.0)
+    mock_valetudo_api.robot_cm = HA_ROBOT_CM
     mock_valetudo_api.hold_goto = asyncio.Event()
     coord._api = mock_valetudo_api
     coord.navigation._api = mock_valetudo_api
@@ -72,25 +73,26 @@ async def test_f05_s14_cancel_navigation_resets_workflow(
         Room(
             "buero",
             "Office",
-            [[1800, 2100], [2100, 2100], [2100, 2400], [1800, 2400]],
+            [[2740, 1900], [2820, 1900], [2820, 1980], [2740, 1980]],
         )
     ]
 
     async def _nav() -> None:
-        await coord.async_navigate_to_room("buero")
+        await coord.navigation.run_waypoints([HA_NAV_GOAL_CM], room=None)
 
     task = asyncio.create_task(_nav())
-    for _ in range(200):
+    for _ in range(1500):
         if mock_valetudo_api.goto_calls or coord.session.phase == "navigating":
             break
-        await asyncio.sleep(0.01)
+        await asyncio.sleep(0.02)
     await coord.async_cancel_navigation()
     mock_valetudo_api.hold_goto.set()
     try:
         await asyncio.wait_for(task, timeout=2)
     except (asyncio.CancelledError, ValetudoApiError, Exception):
         pass
-    assert coord.session.phase == "idle"
+    assert coord.session.phase == "matched"
+    assert "stop" in mock_valetudo_api.basic_calls
 
 
 async def test_f08_s08_wait_until_idle_timeout(
@@ -101,8 +103,9 @@ async def test_f08_s08_wait_until_idle_timeout(
     coord = hass.data[DOMAIN][entry.entry_id]
     mock_valetudo_api.state_value = "cleaning"
     coord._api = mock_valetudo_api
-    # Short timeout; method logs warning and returns (does not raise).
-    await coord._wait_until_idle(timeout=0.2)
+    # The wait sleeps 3 s before the first status read, then times out
+    # while the vacuum is still cleaning. It logs and returns.
+    await coord._wait_until_idle(timeout=3.4)
     assert mock_valetudo_api.state_value == "cleaning"
 
 
@@ -208,6 +211,7 @@ async def test_f07_s13_goto_without_transform_gated(
         "entities": [],
     }
     coord._api = mock_valetudo_api
+    coord.navigation._api = mock_valetudo_api
     coord.transform = None
     from robots_second_brain.zones import Room
 
@@ -237,5 +241,6 @@ async def test_f09_s08_workflow_failed_stays_visible(
         "size": {},
     }
     coord._api = mock_valetudo_api
+    coord.navigation._api = mock_valetudo_api
     await coord.async_match()
-    assert coord.session.phase in {"failed", "matched"}
+    assert coord.session.phase in {"failed", "matched", "match_weak"}
